@@ -12,12 +12,7 @@ const fn sub(name: &'static str, about: &'static str, args: ArgKind) -> Subcomma
 }
 
 const fn plain(names: &'static [&'static str], args: ArgKind) -> Spec {
-    Spec {
-        names,
-        subcommands: &[],
-        options: &[],
-        args,
-    }
+    Spec { names, subcommands: &[], options: &[], args }
 }
 
 pub(super) const SPECS: &[Spec] = &[
@@ -180,11 +175,7 @@ pub(super) const SPECS: &[Spec] = &[
             sub("update", "actualizar Homebrew", Files),
             sub("upgrade", "actualizar paquetes", Files),
         ],
-        options: &[
-            ("--cask", "aplicaciones"),
-            ("--formula", "fórmulas"),
-            ("--help", "ayuda"),
-        ],
+        options: &[("--cask", "aplicaciones"), ("--formula", "fórmulas"), ("--help", "ayuda")],
         args: Files,
     },
     Spec {

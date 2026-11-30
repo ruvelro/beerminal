@@ -15,13 +15,7 @@ pub fn enable_key_repeat(bundle_id: &str) {
         return;
     }
     let child = Command::new(DEFAULTS_PROGRAM)
-        .args([
-            "write",
-            bundle_id,
-            "ApplePressAndHoldEnabled",
-            "-bool",
-            "false",
-        ])
+        .args(["write", bundle_id, "ApplePressAndHoldEnabled", "-bool", "false"])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -38,9 +32,7 @@ fn is_bundle_id(text: &str) -> bool {
     !text.is_empty()
         && text.len() <= 255
         && !text.starts_with('-')
-        && text
-            .chars()
-            .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '.' | '-'))
+        && text.chars().all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '.' | '-'))
 }
 
 #[cfg(test)]

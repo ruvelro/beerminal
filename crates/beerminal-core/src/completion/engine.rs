@@ -96,11 +96,8 @@ fn sources_for_argument(
         return vec![Box::new(Options(spec))];
     }
     // Options do not count as positional arguments.
-    let positional: Vec<&str> = previous
-        .iter()
-        .map(String::as_str)
-        .filter(|arg| !arg.starts_with('-'))
-        .collect();
+    let positional: Vec<&str> =
+        previous.iter().map(String::as_str).filter(|arg| !arg.starts_with('-')).collect();
     if spec.subcommands.is_empty() {
         return sources_for_kind(spec.args, positional.len());
     }
@@ -121,9 +118,7 @@ fn sources_for_argument(
 fn sources_for_kind(kind: ArgKind, index: usize) -> Vec<Box<dyn Source>> {
     match kind {
         ArgKind::Files => vec![files()],
-        ArgKind::Directories => vec![Box::new(Files {
-            directories_only: true,
-        })],
+        ArgKind::Directories => vec![Box::new(Files { directories_only: true })],
         ArgKind::GitRefs => vec![Box::new(GitRefs)],
         ArgKind::GitRemoteThenRefs if index == 0 => vec![Box::new(GitRemotes)],
         ArgKind::GitRemoteThenRefs => vec![Box::new(GitRefs)],
@@ -136,9 +131,7 @@ fn sources_for_kind(kind: ArgKind, index: usize) -> Vec<Box<dyn Source>> {
 }
 
 fn files() -> Box<dyn Source> {
-    Box::new(Files {
-        directories_only: false,
-    })
+    Box::new(Files { directories_only: false })
 }
 
 #[cfg(test)]
@@ -155,32 +148,17 @@ mod tests {
             ("/work/src/mod.rs", ""),
             ("/work/Mis Docs/nota.txt", ""),
             ("/work/Makefile", "all: build\nbuild:\n\tcc\ntest:\n"),
-            (
-                "/work/package.json",
-                r#"{"scripts": {"dev": "vite", "deploy": "x"}}"#,
-            ),
+            ("/work/package.json", r#"{"scripts": {"dev": "vite", "deploy": "x"}}"#),
             ("/work/.env", ""),
             ("/work/.git/HEAD", "ref: refs/heads/main\n"),
-            (
-                "/work/.git/config",
-                "[core]\n[remote \"origin\"]\n\turl = x\n[remote \"fork\"]\n",
-            ),
+            ("/work/.git/config", "[core]\n[remote \"origin\"]\n\turl = x\n[remote \"fork\"]\n"),
             ("/work/.git/refs/heads/main", "abc\n"),
             ("/work/.git/refs/heads/feature/login", "abc\n"),
             ("/work/.git/refs/remotes/origin/main", "abc\n"),
             ("/work/.git/refs/remotes/origin/HEAD", "ref\n"),
-            (
-                "/work/.git/packed-refs",
-                "# pack-refs\nabc refs/heads/old\nabc refs/tags/v1.0\n",
-            ),
-            (
-                "/home/ana/.ssh/config",
-                "Host web\n  HostName 1.2.3.4\nHost *.corp\n",
-            ),
-            (
-                "/home/ana/.ssh/known_hosts",
-                "github.com ssh-ed25519 AAAA\n",
-            ),
+            ("/work/.git/packed-refs", "# pack-refs\nabc refs/heads/old\nabc refs/tags/v1.0\n"),
+            ("/home/ana/.ssh/config", "Host web\n  HostName 1.2.3.4\nHost *.corp\n"),
+            ("/home/ana/.ssh/known_hosts", "github.com ssh-ed25519 AAAA\n"),
             ("/home/ana/notas.txt", ""),
         ])
     }
@@ -194,10 +172,8 @@ mod tests {
 
     fn completion(line: &str) -> Option<Completion> {
         let files = project();
-        let commands: HashSet<String> = ["git", "grep", "gzip", "ls", "make"]
-            .iter()
-            .map(|name| (*name).to_owned())
-            .collect();
+        let commands: HashSet<String> =
+            ["git", "grep", "gzip", "ls", "make"].iter().map(|name| (*name).to_owned()).collect();
         let variables = vec!["HOME".to_owned(), "HISTFILE".to_owned(), "PATH".to_owned()];
         let env = Environment {
             cwd: Some("/work"),
@@ -219,24 +195,13 @@ mod tests {
 
     #[test]
     fn files_and_directories() {
-        assert_eq!(
-            texts("ls "),
-            ["Mis Docs/", "src/", "Makefile", "package.json"]
-        );
+        assert_eq!(texts("ls "), ["Mis Docs/", "src/", "Makefile", "package.json"]);
         assert_eq!(texts("ls src/m"), ["src/main.rs", "src/mod.rs"]);
         assert_eq!(texts("ls ."), [".git/", ".env"]);
-        assert_eq!(
-            texts("cd "),
-            ["Mis Docs/", "src/"],
-            "cd only takes directories"
-        );
+        assert_eq!(texts("cd "), ["Mis Docs/", "src/"], "cd only takes directories");
         assert_eq!(texts("cat ~/no"), ["~/notas.txt"]);
         assert_eq!(texts("ls > Mak"), ["Makefile"]);
-        assert_eq!(
-            texts("./sr"),
-            ["./src/"],
-            "a path in command position is a file"
-        );
+        assert_eq!(texts("./sr"), ["./src/"], "a path in command position is a file");
     }
 
     #[test]
@@ -273,10 +238,7 @@ mod tests {
         );
 
         let quoted = completion("cat \"Mis Docs/no").unwrap();
-        assert_eq!(
-            quoted.replacement(&quoted.candidates[0], true),
-            "\"Mis Docs/nota.txt\" "
-        );
+        assert_eq!(quoted.replacement(&quoted.candidates[0], true), "\"Mis Docs/nota.txt\" ");
 
         let command = completion("gz").unwrap();
         assert_eq!(command.replacement(&command.candidates[0], true), "gzip ");
@@ -285,19 +247,10 @@ mod tests {
 
     #[test]
     fn shared_text_is_offered_only_when_it_adds_something() {
-        assert_eq!(
-            completion("ls src/")
-                .unwrap()
-                .shared_replacement()
-                .as_deref(),
-            Some("src/m")
-        );
+        assert_eq!(completion("ls src/").unwrap().shared_replacement().as_deref(), Some("src/m"));
         assert_eq!(completion("g").unwrap().shared_replacement(), None);
         assert_eq!(
-            completion("git chec")
-                .unwrap()
-                .shared_replacement()
-                .as_deref(),
+            completion("git chec").unwrap().shared_replacement().as_deref(),
             Some("checkout")
         );
         // A case-insensitive match must not rewrite what was typed.
@@ -310,13 +263,7 @@ mod tests {
         assert_eq!(subcommands.candidates[0].kind, CandidateKind::Subcommand);
         assert!(subcommands.candidates[0].description.is_some());
         let refs = completion("git checkout ").unwrap();
-        assert!(refs
-            .candidates
-            .iter()
-            .all(|candidate| candidate.kind == CandidateKind::GitRef));
-        assert!(!refs
-            .candidates
-            .iter()
-            .any(|candidate| candidate.text.ends_with("HEAD")));
+        assert!(refs.candidates.iter().all(|candidate| candidate.kind == CandidateKind::GitRef));
+        assert!(!refs.candidates.iter().any(|candidate| candidate.text.ends_with("HEAD")));
     }
 }

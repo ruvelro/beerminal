@@ -40,16 +40,9 @@ mod tests {
 
     fn snapshot_with_cursor(shape: CursorShape) -> ScreenSnapshot {
         let mut snapshot = ScreenSnapshot::new(GridSize::new(2, 1));
-        let cell = Cell {
-            ch: 'a',
-            flags: CellFlags::INVERSE,
-            ..Cell::BLANK
-        };
+        let cell = Cell { ch: 'a', flags: CellFlags::INVERSE, ..Cell::BLANK };
         snapshot.set(ORIGIN, cell);
-        snapshot.cursor = Some(Cursor {
-            point: ORIGIN,
-            shape,
-        });
+        snapshot.cursor = Some(Cursor { point: ORIGIN, shape });
         snapshot
     }
 

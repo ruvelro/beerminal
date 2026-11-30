@@ -18,10 +18,7 @@ impl ConfigPaths {
 
     #[must_use]
     pub fn in_dir(dir: &Path) -> Self {
-        Self {
-            config_file: dir.join("config.toml"),
-            themes_dir: dir.join("themes"),
-        }
+        Self { config_file: dir.join("config.toml"), themes_dir: dir.join("themes") }
     }
 }
 
@@ -38,10 +35,7 @@ impl DataPaths {
     /// The standard layout under `~/Library/Application Support/beerminal`.
     #[must_use]
     pub fn under_home(home: &Path) -> Self {
-        let data = home
-            .join("Library")
-            .join("Application Support")
-            .join("beerminal");
+        let data = home.join("Library").join("Application Support").join("beerminal");
         Self {
             zsh_integration_dir: data.join("shell").join("zsh"),
             history_db: data.join("history.db"),

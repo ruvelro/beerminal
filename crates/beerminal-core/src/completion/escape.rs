@@ -44,10 +44,7 @@ mod tests {
 
     #[test]
     fn special_characters_are_backslashed() {
-        assert_eq!(
-            escape("mi carpeta/a&b (1).txt", None),
-            r"mi\ carpeta/a\&b\ \(1\).txt"
-        );
+        assert_eq!(escape("mi carpeta/a&b (1).txt", None), r"mi\ carpeta/a\&b\ \(1\).txt");
         assert_eq!(escape("normal-file_1.rs", None), "normal-file_1.rs");
     }
 

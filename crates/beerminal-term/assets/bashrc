@@ -1,0 +1,28 @@
+# Beerminal shell integration bootstrap for bash.
+#
+# Beerminal starts bash with this file as its rcfile so that the integration
+# loads without touching your own dotfiles. It first loads what a login shell
+# would have loaded, then the integration.
+
+if [ -r /etc/profile ]; then
+    . /etc/profile
+fi
+
+__beerminal_profile=
+for __beerminal_candidate in "$HOME/.bash_profile" "$HOME/.bash_login" "$HOME/.profile"; do
+    if [ -r "$__beerminal_candidate" ]; then
+        __beerminal_profile=$__beerminal_candidate
+        break
+    fi
+done
+if [ -n "$__beerminal_profile" ]; then
+    . "$__beerminal_profile"
+elif [ -r "$HOME/.bashrc" ]; then
+    # No profile file: load .bashrc, as most setups expect of an interactive shell.
+    . "$HOME/.bashrc"
+fi
+unset __beerminal_profile __beerminal_candidate
+
+if [ -r "${BEERMINAL_BASH_INTEGRATION:-}" ]; then
+    . "$BEERMINAL_BASH_INTEGRATION"
+fi

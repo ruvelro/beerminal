@@ -117,37 +117,17 @@ fn function_sequence(number: u8, modifiers: Modifiers) -> Vec<u8> {
 mod tests {
     use super::*;
 
-    const CONTROL: Modifiers = Modifiers {
-        control: true,
-        ..Modifiers::NONE
-    };
-    const SHIFT: Modifiers = Modifiers {
-        shift: true,
-        ..Modifiers::NONE
-    };
-    const ALT: Modifiers = Modifiers {
-        alt: true,
-        ..Modifiers::NONE
-    };
-    const COMMAND: Modifiers = Modifiers {
-        command: true,
-        ..Modifiers::NONE
-    };
+    const CONTROL: Modifiers = Modifiers { control: true, ..Modifiers::NONE };
+    const SHIFT: Modifiers = Modifiers { shift: true, ..Modifiers::NONE };
+    const ALT: Modifiers = Modifiers { alt: true, ..Modifiers::NONE };
+    const COMMAND: Modifiers = Modifiers { command: true, ..Modifiers::NONE };
 
     fn named(key: NamedKey, modifiers: Modifiers) -> KeyPress {
-        KeyPress {
-            key: Key::Named(key),
-            modifiers,
-            text: None,
-        }
+        KeyPress { key: Key::Named(key), modifiers, text: None }
     }
 
     fn typed(ch: char, modifiers: Modifiers, text: &str) -> KeyPress {
-        KeyPress {
-            key: Key::Char(ch),
-            modifiers,
-            text: Some(text.to_owned()),
-        }
+        KeyPress { key: Key::Char(ch), modifiers, text: Some(text.to_owned()) }
     }
 
     fn encode(press: &KeyPress) -> Option<Vec<u8>> {
@@ -156,10 +136,7 @@ mod tests {
 
     #[test]
     fn plain_text_is_sent_as_utf8() {
-        assert_eq!(
-            encode(&typed('ñ', Modifiers::NONE, "ñ")),
-            Some("ñ".as_bytes().to_vec())
-        );
+        assert_eq!(encode(&typed('ñ', Modifiers::NONE, "ñ")), Some("ñ".as_bytes().to_vec()));
     }
 
     #[test]
@@ -182,11 +159,7 @@ mod tests {
 
     #[test]
     fn key_without_text_sends_nothing() {
-        let press = KeyPress {
-            key: Key::Char('a'),
-            modifiers: Modifiers::NONE,
-            text: None,
-        };
+        let press = KeyPress { key: Key::Char('a'), modifiers: Modifiers::NONE, text: None };
         assert_eq!(encode(&press), None);
     }
 
@@ -194,56 +167,29 @@ mod tests {
     fn arrows_follow_cursor_mode() {
         let up = named(NamedKey::Up, Modifiers::NONE);
         assert_eq!(encode(&up), Some(b"\x1b[A".to_vec()));
-        let application = TerminalModes {
-            application_cursor: true,
-            ..TerminalModes::default()
-        };
+        let application = TerminalModes { application_cursor: true, ..TerminalModes::default() };
         assert_eq!(encode_key(&up, application), Some(b"\x1bOA".to_vec()));
     }
 
     #[test]
     fn modified_arrows_use_xterm_parameters() {
-        assert_eq!(
-            encode(&named(NamedKey::Up, SHIFT)),
-            Some(b"\x1b[1;2A".to_vec())
-        );
-        assert_eq!(
-            encode(&named(NamedKey::Right, CONTROL)),
-            Some(b"\x1b[1;5C".to_vec())
-        );
+        assert_eq!(encode(&named(NamedKey::Up, SHIFT)), Some(b"\x1b[1;2A".to_vec()));
+        assert_eq!(encode(&named(NamedKey::Right, CONTROL)), Some(b"\x1b[1;5C".to_vec()));
     }
 
     #[test]
     fn option_arrows_move_by_word() {
         assert_eq!(encode(&named(NamedKey::Left, ALT)), Some(b"\x1bb".to_vec()));
-        assert_eq!(
-            encode(&named(NamedKey::Right, ALT)),
-            Some(b"\x1bf".to_vec())
-        );
+        assert_eq!(encode(&named(NamedKey::Right, ALT)), Some(b"\x1bf".to_vec()));
     }
 
     #[test]
     fn editing_and_function_keys() {
-        assert_eq!(
-            encode(&named(NamedKey::Enter, Modifiers::NONE)),
-            Some(b"\r".to_vec())
-        );
-        assert_eq!(
-            encode(&named(NamedKey::Backspace, Modifiers::NONE)),
-            Some(vec![0x7f])
-        );
-        assert_eq!(
-            encode(&named(NamedKey::Tab, SHIFT)),
-            Some(b"\x1b[Z".to_vec())
-        );
-        assert_eq!(
-            encode(&named(NamedKey::Delete, Modifiers::NONE)),
-            Some(b"\x1b[3~".to_vec())
-        );
-        assert_eq!(
-            encode(&named(NamedKey::PageUp, CONTROL)),
-            Some(b"\x1b[5;5~".to_vec())
-        );
+        assert_eq!(encode(&named(NamedKey::Enter, Modifiers::NONE)), Some(b"\r".to_vec()));
+        assert_eq!(encode(&named(NamedKey::Backspace, Modifiers::NONE)), Some(vec![0x7f]));
+        assert_eq!(encode(&named(NamedKey::Tab, SHIFT)), Some(b"\x1b[Z".to_vec()));
+        assert_eq!(encode(&named(NamedKey::Delete, Modifiers::NONE)), Some(b"\x1b[3~".to_vec()));
+        assert_eq!(encode(&named(NamedKey::PageUp, CONTROL)), Some(b"\x1b[5;5~".to_vec()));
         assert_eq!(
             encode(&named(NamedKey::Function(1), Modifiers::NONE)),
             Some(b"\x1bOP".to_vec())
@@ -252,9 +198,6 @@ mod tests {
             encode(&named(NamedKey::Function(5), Modifiers::NONE)),
             Some(b"\x1b[15~".to_vec())
         );
-        assert_eq!(
-            encode(&named(NamedKey::Function(12), SHIFT)),
-            Some(b"\x1b[24;2~".to_vec())
-        );
+        assert_eq!(encode(&named(NamedKey::Function(12), SHIFT)), Some(b"\x1b[24;2~".to_vec()));
     }
 }

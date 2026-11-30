@@ -63,10 +63,7 @@ pub fn styled_line(
     }
     let cursor_chars = text[..cursor.min(text.len())].chars().count();
     let ghost = suggestion.unwrap_or_default().chars();
-    styled.extend(ghost.map(|ch| StyledChar {
-        ch,
-        style: TextStyle::Ghost,
-    }));
+    styled.extend(ghost.map(|ch| StyledChar { ch, style: TextStyle::Ghost }));
     (styled, cursor_chars)
 }
 
@@ -101,13 +98,7 @@ pub fn layout_line(
         }
         let ch = if styled.ch == '\t' { ' ' } else { styled.ch };
         if width > 0 {
-            placed.push(PlacedChar {
-                row,
-                col,
-                ch,
-                style: styled.style,
-                width: width.min(2),
-            });
+            placed.push(PlacedChar { row, col, ch, style: styled.style, width: width.min(2) });
         }
         col += width;
     }
@@ -135,22 +126,14 @@ mod tests {
     use super::*;
 
     fn plain(text: &str) -> Vec<StyledChar> {
-        text.chars()
-            .map(|ch| StyledChar {
-                ch,
-                style: TextStyle::Plain,
-            })
-            .collect()
+        text.chars().map(|ch| StyledChar { ch, style: TextStyle::Plain }).collect()
     }
 
     #[test]
     fn text_starts_after_the_prompt_and_wraps() {
         let layout = layout_line(&plain("abcdefg"), 7, 6, 10);
         let positions: Vec<(u16, u16)> = layout.chars.iter().map(|c| (c.row, c.col)).collect();
-        assert_eq!(
-            positions,
-            [(0, 6), (0, 7), (0, 8), (0, 9), (1, 0), (1, 1), (1, 2)]
-        );
+        assert_eq!(positions, [(0, 6), (0, 7), (0, 8), (0, 9), (1, 0), (1, 1), (1, 2)]);
         assert_eq!(layout.cursor, (1, 3));
         assert_eq!(layout.rows, 2);
     }
@@ -175,11 +158,8 @@ mod tests {
     #[test]
     fn wide_characters_take_two_cells_and_never_straddle_the_edge() {
         let layout = layout_line(&plain("a日b"), 3, 7, 10);
-        let cells: Vec<(u16, u16, u16)> = layout
-            .chars
-            .iter()
-            .map(|c| (c.row, c.col, c.width))
-            .collect();
+        let cells: Vec<(u16, u16, u16)> =
+            layout.chars.iter().map(|c| (c.row, c.col, c.width)).collect();
         assert_eq!(cells, [(0, 7, 1), (0, 8, 2), (1, 0, 1)]);
         let wrapped = layout_line(&plain("ab日"), 3, 7, 10);
         assert_eq!((wrapped.chars[2].row, wrapped.chars[2].col), (1, 0));
@@ -194,14 +174,8 @@ mod tests {
     #[test]
     fn styled_line_applies_tokens_and_appends_the_suggestion() {
         let tokens = [
-            Token {
-                range: 0..2,
-                kind: TokenKind::Command,
-            },
-            Token {
-                range: 3..6,
-                kind: TokenKind::Option,
-            },
+            Token { range: 0..2, kind: TokenKind::Command },
+            Token { range: 3..6, kind: TokenKind::Option },
         ];
         let (chars, cursor) = styled_line("ls -añ", 7, &tokens, Some("o"));
         let styles: Vec<TextStyle> = chars.iter().map(|c| c.style).collect();

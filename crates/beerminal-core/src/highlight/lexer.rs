@@ -5,10 +5,7 @@ use std::ops::Range;
 /// A lexical piece of the line, before it is given a meaning.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Lexeme {
-    Word {
-        range: Range<usize>,
-        unclosed_quote: bool,
-    },
+    Word { range: Range<usize>, unclosed_quote: bool },
     Operator(Range<usize>),
     Comment(Range<usize>),
 }
@@ -37,10 +34,7 @@ pub(crate) fn lex(text: &str) -> Vec<Lexeme> {
         } else {
             let (end, unclosed_quote) = word_end(text, start);
             while chars.next_if(|(index, _)| *index < end).is_some() {}
-            lexemes.push(Lexeme::Word {
-                range: start..end,
-                unclosed_quote,
-            });
+            lexemes.push(Lexeme::Word { range: start..end, unclosed_quote });
         }
     }
     lexemes
@@ -61,23 +55,14 @@ pub(crate) fn shell_words(text: &str) -> Vec<Range<usize>> {
 /// line-continuation backslash.
 #[must_use]
 pub fn is_incomplete(text: &str) -> bool {
-    let open_quote = lex(text).iter().any(|lexeme| {
-        matches!(
-            lexeme,
-            Lexeme::Word {
-                unclosed_quote: true,
-                ..
-            }
-        )
-    });
+    let open_quote =
+        lex(text).iter().any(|lexeme| matches!(lexeme, Lexeme::Word { unclosed_quote: true, .. }));
     let trailing_backslashes = text.chars().rev().take_while(|ch| *ch == '\\').count();
     open_quote || trailing_backslashes % 2 == 1
 }
 
 fn line_end(text: &str, from: usize) -> usize {
-    text[from..]
-        .find('\n')
-        .map_or(text.len(), |offset| from + offset)
+    text[from..].find('\n').map_or(text.len(), |offset| from + offset)
 }
 
 /// Finds where the word starting at `start` ends, honoring quotes and escapes.
@@ -126,22 +111,13 @@ mod tests {
             pieces("ls -la|grep x && echo ok # fin"),
             ["ls", "-la", "|", "grep", "x", "&&", "echo", "ok", "# fin"]
         );
-        assert_eq!(
-            pieces("a>>b 2>c; (d)"),
-            ["a", ">>", "b", "2", ">", "c", ";", "(", "d", ")"]
-        );
+        assert_eq!(pieces("a>>b 2>c; (d)"), ["a", ">>", "b", "2", ">", "c", ";", "(", "d", ")"]);
     }
 
     #[test]
     fn quotes_and_escapes_keep_a_word_together() {
-        assert_eq!(
-            pieces(r#"echo "a b|c" 'd;e' f\ g"#),
-            ["echo", r#""a b|c""#, "'d;e'", r"f\ g"]
-        );
-        assert_eq!(
-            pieces(r#"x "con \" dentro" y"#),
-            ["x", r#""con \" dentro""#, "y"]
-        );
+        assert_eq!(pieces(r#"echo "a b|c" 'd;e' f\ g"#), ["echo", r#""a b|c""#, "'d;e'", r"f\ g"]);
+        assert_eq!(pieces(r#"x "con \" dentro" y"#), ["x", r#""con \" dentro""#, "y"]);
     }
 
     #[test]

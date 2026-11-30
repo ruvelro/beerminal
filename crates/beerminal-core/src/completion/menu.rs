@@ -77,11 +77,7 @@ impl CompletionMenu {
         let all = self.candidates();
         let rows = rows.clamp(1, all.len());
         let last_start = all.len() - rows;
-        let start = self
-            .selected
-            .unwrap_or(0)
-            .saturating_sub(rows - 1)
-            .min(last_start);
+        let start = self.selected.unwrap_or(0).saturating_sub(rows - 1).min(last_start);
         (start, &all[start..start + rows])
     }
 
@@ -89,10 +85,9 @@ impl CompletionMenu {
         let count = self.candidates().len();
         match action {
             MenuAction::Next => self.select(self.selected.map_or(0, |index| (index + 1) % count)),
-            MenuAction::Previous => self.select(
-                self.selected
-                    .map_or(count - 1, |index| (index + count - 1) % count),
-            ),
+            MenuAction::Previous => {
+                self.select(self.selected.map_or(count - 1, |index| (index + count - 1) % count))
+            }
             MenuAction::Cancel => {
                 let original = self.original.clone();
                 MenuOutcome::Close(self.write(original))
@@ -100,9 +95,9 @@ impl CompletionMenu {
             MenuAction::Accept => {
                 // With nothing selected, Enter keeps what is on the line.
                 let text = match self.selected {
-                    Some(index) => self
-                        .completion
-                        .replacement(&self.completion.candidates[index], true),
+                    Some(index) => {
+                        self.completion.replacement(&self.completion.candidates[index], true)
+                    }
                     None => self.current.clone(),
                 };
                 MenuOutcome::Close(self.write(text))
@@ -112,9 +107,7 @@ impl CompletionMenu {
 
     fn select(&mut self, index: usize) -> MenuOutcome {
         self.selected = Some(index);
-        let text = self
-            .completion
-            .replacement(&self.completion.candidates[index], false);
+        let text = self.completion.replacement(&self.completion.candidates[index], false);
         MenuOutcome::Preview(self.write(text))
     }
 

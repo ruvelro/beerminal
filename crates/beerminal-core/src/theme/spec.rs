@@ -48,9 +48,7 @@ impl ThemeSpec {
 }
 
 fn parse_color(text: &str, field: &str) -> Result<Rgb, ThemeError> {
-    Rgb::from_hex(text).ok_or_else(|| ThemeError::InvalidColor {
-        field: field.to_owned(),
-    })
+    Rgb::from_hex(text).ok_or_else(|| ThemeError::InvalidColor { field: field.to_owned() })
 }
 
 #[cfg(test)]
@@ -80,26 +78,15 @@ mod tests {
 
     #[test]
     fn bad_color_names_the_field() {
-        let spec = ThemeSpec {
-            cursor: "red".to_owned(),
-            ..valid_spec()
-        };
+        let spec = ThemeSpec { cursor: "red".to_owned(), ..valid_spec() };
         let error = spec.into_theme(name()).unwrap_err();
-        assert_eq!(
-            error,
-            ThemeError::InvalidColor {
-                field: "cursor".to_owned()
-            }
-        );
+        assert_eq!(error, ThemeError::InvalidColor { field: "cursor".to_owned() });
     }
 
     #[test]
     fn ansi_list_must_have_sixteen_entries() {
         let mut spec = valid_spec();
         spec.ansi.pop();
-        assert_eq!(
-            spec.into_theme(name()).unwrap_err(),
-            ThemeError::WrongAnsiCount { found: 15 }
-        );
+        assert_eq!(spec.into_theme(name()).unwrap_err(), ThemeError::WrongAnsiCount { found: 15 });
     }
 }

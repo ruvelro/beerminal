@@ -28,11 +28,7 @@ pub(crate) struct SessionListener {
 
 impl SessionListener {
     pub(crate) fn new(sink: EventSink, palette: Palette, pty_input: Sender<Vec<u8>>) -> Self {
-        Self {
-            sink,
-            palette: Arc::new(Mutex::new(palette)),
-            pty_input,
-        }
+        Self { sink, palette: Arc::new(Mutex::new(palette)), pty_input }
     }
 
     pub(crate) fn set_palette(&self, palette: Palette) {
@@ -60,11 +56,7 @@ impl EventListener for SessionListener {
             Event::Exit | Event::ChildExit(_) => (self.sink)(SessionEvent::Exited),
             Event::PtyWrite(text) => self.reply_to_program(text),
             Event::ColorRequest(index, format) => {
-                let palette = self
-                    .palette
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .clone();
+                let palette = self.palette.lock().unwrap_or_else(PoisonError::into_inner).clone();
                 if let Some(color) = theme_color(&palette, index) {
                     self.reply_to_program(format(color));
                 }
@@ -88,11 +80,7 @@ fn theme_color(palette: &Palette, index: usize) -> Option<TermRgb> {
         CURSOR_INDEX => palette.cursor,
         _ => palette.resolve(Color::Indexed(u8::try_from(index).ok()?)),
     };
-    Some(TermRgb {
-        r: rgb.r,
-        g: rgb.g,
-        b: rgb.b,
-    })
+    Some(TermRgb { r: rgb.r, g: rgb.g, b: rgb.b })
 }
 
 #[cfg(test)]
@@ -103,10 +91,7 @@ mod tests {
     fn reports_default_and_indexed_colors() {
         let palette = Palette::default_dark();
         let background = theme_color(&palette, BACKGROUND_INDEX).unwrap();
-        assert_eq!(
-            (background.r, background.g, background.b),
-            (0x16, 0x18, 0x1d)
-        );
+        assert_eq!((background.r, background.g, background.b), (0x16, 0x18, 0x1d));
         let red = theme_color(&palette, 1).unwrap();
         assert_eq!(red.r, palette.ansi[1].r);
     }

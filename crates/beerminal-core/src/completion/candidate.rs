@@ -28,20 +28,12 @@ pub struct Candidate {
 impl Candidate {
     #[must_use]
     pub fn new(text: impl Into<String>, kind: CandidateKind) -> Self {
-        Self {
-            text: text.into(),
-            kind,
-            description: None,
-        }
+        Self { text: text.into(), kind, description: None }
     }
 
     #[must_use]
     pub fn described(text: impl Into<String>, kind: CandidateKind, description: &str) -> Self {
-        Self {
-            text: text.into(),
-            kind,
-            description: Some(description.to_owned()),
-        }
+        Self { text: text.into(), kind, description: Some(description.to_owned()) }
     }
 
     /// Whether more of the same word is expected after it (a directory is

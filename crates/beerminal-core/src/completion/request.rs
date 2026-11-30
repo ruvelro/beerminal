@@ -5,17 +5,8 @@ use std::ops::Range;
 use crate::highlight::{lex, Lexeme};
 
 /// Words after which the next word is still a command.
-const COMMAND_PREFIXES: &[&str] = &[
-    "sudo",
-    "command",
-    "builtin",
-    "exec",
-    "nohup",
-    "time",
-    "env",
-    "noglob",
-    "nocorrect",
-];
+const COMMAND_PREFIXES: &[&str] =
+    &["sudo", "command", "builtin", "exec", "nohup", "time", "env", "noglob", "nocorrect"];
 
 /// Where the word being completed sits in its command.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -23,10 +14,7 @@ pub enum WordPosition {
     /// The command itself.
     Command,
     /// An argument of `command`; `previous` are the words between them.
-    Argument {
-        command: String,
-        previous: Vec<String>,
-    },
+    Argument { command: String, previous: Vec<String> },
     /// The target of a redirection (`>`, `<`).
     Redirection,
 }
@@ -102,10 +90,7 @@ fn position(text: &str, preceding: &[Lexeme]) -> WordPosition {
         .skip_while(|word| COMMAND_PREFIXES.contains(&word.as_str()) || is_assignment(word));
     match words.next() {
         None => WordPosition::Command,
-        Some(command) => WordPosition::Argument {
-            command,
-            previous: words.collect(),
-        },
+        Some(command) => WordPosition::Argument { command, previous: words.collect() },
     }
 }
 
@@ -115,10 +100,7 @@ fn is_redirection(operator: &str) -> bool {
 
 fn is_assignment(word: &str) -> bool {
     word.split_once('=').is_some_and(|(name, _)| {
-        !name.is_empty()
-            && name
-                .chars()
-                .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+        !name.is_empty() && name.chars().all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
     })
 }
 
@@ -204,10 +186,7 @@ mod tests {
     fn only_the_text_before_the_cursor_counts() {
         let request = Request::parse("git chec main", 8).unwrap();
         assert_eq!((request.word.as_str(), request.range), ("chec", 4..8));
-        assert_eq!(
-            Request::parse("git checkout", 3).unwrap().position,
-            WordPosition::Command
-        );
+        assert_eq!(Request::parse("git checkout", 3).unwrap().position, WordPosition::Command);
     }
 
     #[test]

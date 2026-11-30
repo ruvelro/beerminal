@@ -13,9 +13,7 @@ pub struct SafeUrl(String);
 impl SafeUrl {
     #[must_use]
     pub fn parse(raw: &str) -> Option<Self> {
-        let scheme = ALLOWED_SCHEMES
-            .iter()
-            .find(|scheme| raw.starts_with(**scheme))?;
+        let scheme = ALLOWED_SCHEMES.iter().find(|scheme| raw.starts_with(**scheme))?;
         let has_body = raw.len() > scheme.len();
         let clean = !raw.chars().any(|ch| ch.is_control() || ch.is_whitespace());
         (has_body && clean && raw.len() <= MAX_LEN).then(|| Self(raw.to_owned()))

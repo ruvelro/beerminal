@@ -8,10 +8,7 @@ const MAX_TITLE_CHARS: usize = 200;
 /// `cat`, can set one), so they are never used verbatim.
 #[must_use]
 pub fn sanitize_title(raw: &str) -> String {
-    raw.chars()
-        .filter(|ch| !ch.is_control())
-        .take(MAX_TITLE_CHARS)
-        .collect()
+    raw.chars().filter(|ch| !ch.is_control()).take(MAX_TITLE_CHARS).collect()
 }
 
 #[cfg(test)]

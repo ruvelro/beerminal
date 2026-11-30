@@ -23,24 +23,13 @@ pub(crate) fn load_theme(themes_dir: &Path, name: &ThemeName) -> Result<Theme, S
 }
 
 fn parse_theme(text: &str, name: &ThemeName) -> Result<Theme, String> {
-    let table: Table = text
-        .parse()
-        .map_err(|error: toml::de::Error| error.message().to_owned())?;
-    let color = |key: &str| {
-        table
-            .get(key)
-            .and_then(Value::as_str)
-            .unwrap_or_default()
-            .to_owned()
-    };
+    let table: Table = text.parse().map_err(|error: toml::de::Error| error.message().to_owned())?;
+    let color = |key: &str| table.get(key).and_then(Value::as_str).unwrap_or_default().to_owned();
     let ansi = table
         .get("ansi")
         .and_then(Value::as_array)
         .map(|colors| {
-            colors
-                .iter()
-                .map(|value| value.as_str().unwrap_or_default().to_owned())
-                .collect()
+            colors.iter().map(|value| value.as_str().unwrap_or_default().to_owned()).collect()
         })
         .unwrap_or_default();
     let spec = ThemeSpec {
@@ -50,8 +39,7 @@ fn parse_theme(text: &str, name: &ThemeName) -> Result<Theme, String> {
         selection: color("selection"),
         ansi,
     };
-    spec.into_theme(name.clone())
-        .map_err(|error| error.to_string())
+    spec.into_theme(name.clone()).map_err(|error| error.to_string())
 }
 
 #[cfg(test)]
@@ -82,9 +70,7 @@ mod tests {
     #[test]
     fn missing_or_invalid_colors_are_rejected() {
         let broken = theme_text().replace("cursor = \"#ff0000\"\n", "");
-        assert!(parse_theme(&broken, &name("mine"))
-            .unwrap_err()
-            .contains("cursor"));
+        assert!(parse_theme(&broken, &name("mine")).unwrap_err().contains("cursor"));
         assert!(parse_theme("not toml [", &name("mine")).is_err());
     }
 

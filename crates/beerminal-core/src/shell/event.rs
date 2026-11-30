@@ -10,6 +10,16 @@ pub enum ShellEvent {
     PromptReady(ShellContext),
     CommandStarted(Block),
     CommandFinished(Block),
+    /// The local shell is connecting to `destination` and waits to be told
+    /// whether to integrate the remote shell.
+    RemoteRequested {
+        destination: String,
+    },
+    /// The shell answered the file query `id`.
+    QueryAnswered {
+        id: u64,
+        data: Option<String>,
+    },
     /// The names the shell knows (commands and variables) changed.
     NamesChanged {
         commands: Vec<String>,

@@ -52,10 +52,7 @@ pub fn highlight(text: &str, lookup: &dyn Lookup) -> Vec<Token> {
                 command_position = command_position || !after_redirection;
                 (range, TokenKind::Operator)
             }
-            Lexeme::Word {
-                range,
-                unclosed_quote: true,
-            } => (range, TokenKind::Error),
+            Lexeme::Word { range, unclosed_quote: true } => (range, TokenKind::Error),
             Lexeme::Word { range, .. } => {
                 let word = &text[range.clone()];
                 let kind = if after_redirection {
@@ -121,9 +118,7 @@ fn is_assignment(word: &str) -> bool {
         return false;
     };
     let mut chars = name.chars();
-    chars
-        .next()
-        .is_some_and(|first| first.is_ascii_alphabetic() || first == '_')
+    chars.next().is_some_and(|first| first.is_ascii_alphabetic() || first == '_')
         && chars.all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
 }
 
@@ -154,22 +149,14 @@ mod tests {
     }
 
     fn kinds(text: &str) -> Vec<(&str, TokenKind)> {
-        highlight(text, &Fake)
-            .into_iter()
-            .map(|token| (&text[token.range], token.kind))
-            .collect()
+        highlight(text, &Fake).into_iter().map(|token| (&text[token.range], token.kind)).collect()
     }
 
     #[test]
     fn commands_options_and_paths() {
         assert_eq!(
             kinds("ls -la src nada"),
-            [
-                ("ls", Command),
-                ("-la", TokenKind::Option),
-                ("src", Path),
-                ("nada", Text),
-            ]
+            [("ls", Command), ("-la", TokenKind::Option), ("src", Path), ("nada", Text),]
         );
     }
 
@@ -236,9 +223,7 @@ mod tests {
     fn tokens_are_ordered_and_disjoint() {
         let text = "FOO=1 git log --oneline | grep 'a b' > ~/notas.txt # fin";
         let tokens = highlight(text, &Fake);
-        assert!(tokens
-            .windows(2)
-            .all(|pair| pair[0].range.end <= pair[1].range.start));
+        assert!(tokens.windows(2).all(|pair| pair[0].range.end <= pair[1].range.start));
         assert!(tokens.iter().all(|token| token.range.end <= text.len()));
     }
 }

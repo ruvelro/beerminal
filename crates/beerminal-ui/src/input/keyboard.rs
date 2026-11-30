@@ -33,11 +33,7 @@ pub(crate) fn key_press(
         Key::Char(_) => text.map(str::to_owned),
         Key::Named(_) => None,
     };
-    Some(KeyPress {
-        key,
-        modifiers,
-        text,
-    })
+    Some(KeyPress { key, modifiers, text })
 }
 
 fn base_char(key: &WinitKey) -> Option<char> {
@@ -90,10 +86,7 @@ mod tests {
 
     #[test]
     fn character_keys_keep_their_base_and_text() {
-        let alt = Modifiers {
-            alt: true,
-            ..Modifiers::NONE
-        };
+        let alt = Modifiers { alt: true, ..Modifiers::NONE };
         let press = key_press(&character("@"), &character("2"), Some("@"), alt).unwrap();
         assert_eq!(press.key, Key::Char('2'));
         assert_eq!(press.text.as_deref(), Some("@"));

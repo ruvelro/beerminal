@@ -16,9 +16,8 @@ pub(crate) struct Files {
 impl Source for Files {
     fn candidates(&self, word: &str, env: &Environment<'_>) -> Vec<Candidate> {
         // "src/ma" lists `src` and offers "src/main.rs"; "ma" lists the current directory.
-        let (typed_dir, name_prefix) = word
-            .rfind('/')
-            .map_or(("", word), |slash| word.split_at(slash + 1));
+        let (typed_dir, name_prefix) =
+            word.rfind('/').map_or(("", word), |slash| word.split_at(slash + 1));
         let Some(directory) = directory_to_list(typed_dir, env) else {
             return Vec::new();
         };
@@ -33,10 +32,7 @@ impl Source for Files {
             .filter(|entry| entry.is_dir || !self.directories_only)
             .map(|entry| {
                 if entry.is_dir {
-                    Candidate::new(
-                        format!("{typed_dir}{}/", entry.name),
-                        CandidateKind::Directory,
-                    )
+                    Candidate::new(format!("{typed_dir}{}/", entry.name), CandidateKind::Directory)
                 } else {
                     Candidate::new(format!("{typed_dir}{}", entry.name), CandidateKind::File)
                 }

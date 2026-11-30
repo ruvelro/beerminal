@@ -21,23 +21,14 @@ pub struct HistoryService {
 
 impl std::fmt::Debug for HistoryService {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter
-            .debug_struct("HistoryService")
-            .field("host", &self.host)
-            .finish_non_exhaustive()
+        formatter.debug_struct("HistoryService").field("host", &self.host).finish_non_exhaustive()
     }
 }
 
 impl HistoryService {
     #[must_use]
     pub fn new(store: Box<dyn HistoryStore>, redact_secrets: bool) -> Self {
-        Self {
-            store,
-            redact_secrets,
-            host: None,
-            list: HistoryList::default(),
-            running: None,
-        }
+        Self { store, redact_secrets, host: None, list: HistoryList::default(), running: None }
     }
 
     pub fn set_redaction(&mut self, redact_secrets: bool) {
@@ -116,8 +107,7 @@ impl HistoryService {
             self.list.set_exit_code(&command, exit_code);
         }
         let millis = block.duration.map_or(0, |duration| duration.as_millis());
-        self.store
-            .set_result(id, exit_code, i64::try_from(millis).unwrap_or(i64::MAX))
+        self.store.set_result(id, exit_code, i64::try_from(millis).unwrap_or(i64::MAX))
     }
 
     /// Permanently deletes `command` from the current host's history.
@@ -162,10 +152,7 @@ mod tests {
             exit_code: i32,
             duration_ms: i64,
         ) -> Result<(), HistoryError> {
-            self.0
-                .borrow_mut()
-                .results
-                .push((id, exit_code, duration_ms));
+            self.0.borrow_mut().results.push((id, exit_code, duration_ms));
             Ok(())
         }
 
@@ -192,17 +179,13 @@ mod tests {
         fn import(&mut self, host: &HostKey, entries: &[HistoryEntry]) -> Result<(), HistoryError> {
             let mut log = self.0.borrow_mut();
             log.imported.push(host.clone());
-            log.inserted
-                .extend(entries.iter().map(|entry| (host.clone(), entry.clone())));
+            log.inserted.extend(entries.iter().map(|entry| (host.clone(), entry.clone())));
             Ok(())
         }
     }
 
     fn host(name: &str) -> HostKey {
-        HostKey {
-            user: "ana".to_owned(),
-            host: name.to_owned(),
-        }
+        HostKey { user: "ana".to_owned(), host: name.to_owned(), remote: false }
     }
 
     fn block(id: u64, command: &str, host_name: &str, exit_code: Option<i32>) -> Block {
@@ -224,25 +207,18 @@ mod tests {
 
     fn service() -> (HistoryService, Rc<RefCell<Log>>) {
         let log = Rc::new(RefCell::new(Log::default()));
-        (
-            HistoryService::new(Box::new(FakeStore(Rc::clone(&log))), true),
-            log,
-        )
+        (HistoryService::new(Box::new(FakeStore(Rc::clone(&log))), true), log)
     }
 
     #[test]
     fn a_command_is_stored_when_it_starts_and_completed_when_it_ends() {
         let (mut service, log) = service();
         service.enter_host(&host("mac")).unwrap();
-        service
-            .command_started(&block(1, "make", "mac", None), 100)
-            .unwrap();
+        service.command_started(&block(1, "make", "mac", None), 100).unwrap();
         assert_eq!(service.list().entries()[0].command, "make");
         assert_eq!(log.borrow().inserted[0].1.cwd.as_deref(), Some("/work"));
 
-        service
-            .command_finished(&block(1, "make", "mac", Some(2)))
-            .unwrap();
+        service.command_finished(&block(1, "make", "mac", Some(2))).unwrap();
         assert_eq!(log.borrow().results, [(1, 2, 1500)]);
         assert_eq!(service.list().entries()[0].exit_code, Some(2));
     }
@@ -251,15 +227,9 @@ mod tests {
     fn secrets_are_redacted_and_space_prefixed_commands_skipped() {
         let (mut service, log) = service();
         service.enter_host(&host("mac")).unwrap();
-        service
-            .command_started(&block(1, "export API_TOKEN=abc", "mac", None), 1)
-            .unwrap();
-        service
-            .command_started(&block(2, " secret thing", "mac", None), 2)
-            .unwrap();
-        service
-            .command_finished(&block(2, " secret thing", "mac", Some(0)))
-            .unwrap();
+        service.command_started(&block(1, "export API_TOKEN=abc", "mac", None), 1).unwrap();
+        service.command_started(&block(2, " secret thing", "mac", None), 2).unwrap();
+        service.command_finished(&block(2, " secret thing", "mac", Some(0))).unwrap();
         let log = log.borrow();
         assert_eq!(log.inserted.len(), 1);
         assert_eq!(log.inserted[0].1.command, "export API_TOKEN=[REDACTED]");
@@ -270,17 +240,9 @@ mod tests {
     fn each_host_has_its_own_history() {
         let (mut service, _log) = service();
         service.enter_host(&host("mac")).unwrap();
-        service
-            .command_started(&block(1, "local", "mac", None), 1)
-            .unwrap();
-        service
-            .command_started(&block(2, "remote", "server", None), 2)
-            .unwrap();
-        assert_eq!(
-            service.list().entries().len(),
-            1,
-            "a remote command is not shown locally"
-        );
+        service.command_started(&block(1, "local", "mac", None), 1).unwrap();
+        service.command_started(&block(2, "remote", "server", None), 2).unwrap();
+        assert_eq!(service.list().entries().len(), 1, "a remote command is not shown locally");
 
         service.enter_host(&host("server")).unwrap();
         assert_eq!(service.list().entries()[0].command, "remote");
@@ -291,9 +253,7 @@ mod tests {
     fn removal_reaches_the_store() {
         let (mut service, log) = service();
         service.enter_host(&host("mac")).unwrap();
-        service
-            .command_started(&block(1, "oops", "mac", None), 1)
-            .unwrap();
+        service.command_started(&block(1, "oops", "mac", None), 1).unwrap();
         service.remove("oops").unwrap();
         assert!(service.list().entries().is_empty());
         assert_eq!(log.borrow().deleted, ["oops"]);
@@ -305,9 +265,7 @@ mod tests {
         let mac = host("mac");
         service.enter_host(&mac).unwrap();
         assert!(service.needs_import(&mac).unwrap());
-        service
-            .import(&mac, &[HistoryEntry::new("old one")])
-            .unwrap();
+        service.import(&mac, &[HistoryEntry::new("old one")]).unwrap();
         service.enter_host(&mac).unwrap();
         assert!(!service.needs_import(&mac).unwrap());
         assert_eq!(service.list().entries()[0].command, "old one");
@@ -316,9 +274,7 @@ mod tests {
     #[test]
     fn results_of_unknown_blocks_are_ignored() {
         let (mut service, log) = service();
-        service
-            .command_finished(&block(9, "x", "mac", Some(0)))
-            .unwrap();
+        service.command_finished(&block(9, "x", "mac", Some(0))).unwrap();
         assert!(log.borrow().results.is_empty());
     }
 }

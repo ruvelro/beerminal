@@ -12,10 +12,7 @@ const BRACKET_END: &[u8] = b"\x1b[201~";
 #[must_use]
 pub fn encode_paste(text: &str, bracketed: bool) -> Vec<u8> {
     if bracketed {
-        let body: String = text
-            .chars()
-            .filter(|ch| !matches!(ch, '\x1b' | '\x03'))
-            .collect();
+        let body: String = text.chars().filter(|ch| !matches!(ch, '\x1b' | '\x03')).collect();
         [BRACKET_START, body.as_bytes(), BRACKET_END].concat()
     } else {
         text.replace("\r\n", "\r").replace('\n', "\r").into_bytes()

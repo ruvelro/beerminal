@@ -2,6 +2,15 @@
 
 use crate::theme::{Appearance, ThemeName, DEFAULT_DARK_THEME, DEFAULT_LIGHT_THEME};
 
+/// What to do when the shell connects to a server.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RemotePolicy {
+    /// Ask the first time for each server and remember the answer.
+    Ask,
+    Always,
+    Never,
+}
+
 /// Every user-tunable setting, always holding a valid value.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Config {
@@ -28,6 +37,8 @@ pub struct Config {
     pub redact_history: bool,
     /// How many commands to keep per host.
     pub history_entries: usize,
+    /// Whether to integrate the shell of servers reached with `ssh`.
+    pub ssh_integration: RemotePolicy,
 }
 
 impl Config {
@@ -65,6 +76,7 @@ impl Default for Config {
             editor: true,
             redact_history: true,
             history_entries: 20_000,
+            ssh_integration: RemotePolicy::Ask,
         }
     }
 }
@@ -83,18 +95,9 @@ mod tests {
     #[test]
     fn appearance_only_matters_when_following_the_system() {
         let mut config = Config::default();
-        assert_eq!(
-            config.theme_for(Appearance::Light).as_str(),
-            DEFAULT_DARK_THEME
-        );
+        assert_eq!(config.theme_for(Appearance::Light).as_str(), DEFAULT_DARK_THEME);
         config.follow_system_appearance = true;
-        assert_eq!(
-            config.theme_for(Appearance::Light).as_str(),
-            DEFAULT_LIGHT_THEME
-        );
-        assert_eq!(
-            config.theme_for(Appearance::Dark).as_str(),
-            DEFAULT_DARK_THEME
-        );
+        assert_eq!(config.theme_for(Appearance::Light).as_str(), DEFAULT_LIGHT_THEME);
+        assert_eq!(config.theme_for(Appearance::Dark).as_str(), DEFAULT_DARK_THEME);
     }
 }

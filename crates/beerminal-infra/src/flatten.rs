@@ -15,11 +15,9 @@ pub(crate) fn flatten(table: &Table) -> Vec<Entry> {
                 for (key, value) in inner {
                     let name = format!("{section}.{key}");
                     entries.push(
-                        scalar(value)
-                            .map(|value| (name.clone(), value))
-                            .ok_or_else(|| {
-                                format!("\"{name}\" must be text, a number or true/false")
-                            }),
+                        scalar(value).map(|value| (name.clone(), value)).ok_or_else(|| {
+                            format!("\"{name}\" must be text, a number or true/false")
+                        }),
                     );
                 }
             }
@@ -45,9 +43,8 @@ mod tests {
 
     #[test]
     fn sections_become_dotted_keys() {
-        let table: Table = "[font]\nfamily = \"Menlo\"\nsize = 14\n[paste]\nconfirm = false\n"
-            .parse()
-            .unwrap();
+        let table: Table =
+            "[font]\nfamily = \"Menlo\"\nsize = 14\n[paste]\nconfirm = false\n".parse().unwrap();
         let entries: Vec<_> = flatten(&table).into_iter().map(Result::unwrap).collect();
         assert!(entries.contains(&("font.family".to_owned(), ConfigValue::Text("Menlo".into()))));
         assert!(entries.contains(&("font.size".to_owned(), ConfigValue::Number(14.0))));
@@ -57,10 +54,7 @@ mod tests {
     #[test]
     fn unsupported_shapes_are_reported() {
         let table: Table = "top = 1\n[font]\nsize = [1, 2]\n".parse().unwrap();
-        let errors: Vec<_> = flatten(&table)
-            .into_iter()
-            .filter_map(Result::err)
-            .collect();
+        let errors: Vec<_> = flatten(&table).into_iter().filter_map(Result::err).collect();
         assert_eq!(errors.len(), 2);
     }
 }

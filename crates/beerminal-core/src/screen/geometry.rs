@@ -14,10 +14,7 @@ impl GridSize {
     /// Builds a size, clamping to the smallest grid a terminal can work with.
     #[must_use]
     pub fn new(cols: u16, rows: u16) -> Self {
-        Self {
-            cols: cols.max(Self::MIN_COLS),
-            rows: rows.max(Self::MIN_ROWS),
-        }
+        Self { cols: cols.max(Self::MIN_COLS), rows: rows.max(Self::MIN_ROWS) }
     }
 
     /// The grid that fits in an area of `width` x `height` pixels.
@@ -56,35 +53,17 @@ pub struct GridPoint {
 mod tests {
     use super::*;
 
-    const CELL: CellPixels = CellPixels {
-        width: 8.0,
-        height: 16.0,
-    };
+    const CELL: CellPixels = CellPixels { width: 8.0, height: 16.0 };
 
     #[test]
     fn fitting_floors_partial_cells() {
-        assert_eq!(
-            GridSize::fitting(807.0, 495.0, CELL),
-            GridSize {
-                cols: 100,
-                rows: 30
-            }
-        );
+        assert_eq!(GridSize::fitting(807.0, 495.0, CELL), GridSize { cols: 100, rows: 30 });
     }
 
     #[test]
     fn fitting_never_goes_below_minimum() {
-        assert_eq!(
-            GridSize::fitting(0.0, -5.0, CELL),
-            GridSize { cols: 2, rows: 1 }
-        );
-        let degenerate = CellPixels {
-            width: 0.0,
-            height: 0.0,
-        };
-        assert_eq!(
-            GridSize::fitting(800.0, 600.0, degenerate),
-            GridSize { cols: 2, rows: 1 }
-        );
+        assert_eq!(GridSize::fitting(0.0, -5.0, CELL), GridSize { cols: 2, rows: 1 });
+        let degenerate = CellPixels { width: 0.0, height: 0.0 };
+        assert_eq!(GridSize::fitting(800.0, 600.0, degenerate), GridSize { cols: 2, rows: 1 });
     }
 }

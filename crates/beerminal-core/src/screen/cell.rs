@@ -41,12 +41,8 @@ pub struct Cell {
 
 impl Cell {
     /// An empty cell with default colors.
-    pub const BLANK: Self = Self {
-        ch: ' ',
-        fg: Color::Foreground,
-        bg: Color::Background,
-        flags: CellFlags::NONE,
-    };
+    pub const BLANK: Self =
+        Self { ch: ' ', fg: Color::Foreground, bg: Color::Background, flags: CellFlags::NONE };
 
     /// Whether drawing this cell would put any glyph on screen.
     #[must_use]
@@ -79,16 +75,8 @@ mod tests {
     #[test]
     fn blank_and_hidden_cells_have_no_glyph() {
         assert!(!Cell::BLANK.has_visible_glyph());
-        let hidden = Cell {
-            ch: 'x',
-            flags: CellFlags::HIDDEN,
-            ..Cell::BLANK
-        };
+        let hidden = Cell { ch: 'x', flags: CellFlags::HIDDEN, ..Cell::BLANK };
         assert!(!hidden.has_visible_glyph());
-        assert!(Cell {
-            ch: 'x',
-            ..Cell::BLANK
-        }
-        .has_visible_glyph());
+        assert!(Cell { ch: 'x', ..Cell::BLANK }.has_visible_glyph());
     }
 }

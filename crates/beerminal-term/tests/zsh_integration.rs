@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 
 use beerminal_core::block::{Block, BlockStatus};
 use beerminal_core::ports::{EventSink, SessionEvent, TerminalSession};
+use beerminal_core::remote::{encode_request, Query};
 use beerminal_core::screen::{CellPixels, GridSize, ScreenSnapshot};
 use beerminal_core::shell::ShellEvent;
 use beerminal_core::theme::Palette;
@@ -17,14 +18,8 @@ use beerminal_term::{
     integration_files, IntegrationPaths, PtySession, SessionOptions, ShellCommand,
 };
 
-const SIZE: GridSize = GridSize {
-    cols: 100,
-    rows: 12,
-};
-const CELL: CellPixels = CellPixels {
-    width: 8.0,
-    height: 16.0,
-};
+const SIZE: GridSize = GridSize { cols: 100, rows: 12 };
+const CELL: CellPixels = CellPixels { width: 8.0, height: 16.0 };
 const TIMEOUT: Duration = Duration::from_secs(10);
 const ZSH: &str = "/bin/zsh";
 
@@ -90,10 +85,7 @@ impl Sandbox {
                 user_zdotdir: None,
             }),
         };
-        (
-            PtySession::spawn(command, SIZE, CELL, options, sink).unwrap(),
-            events,
-        )
+        (PtySession::spawn(command, SIZE, CELL, options, sink).unwrap(), events)
     }
 }
 
@@ -117,33 +109,18 @@ fn wait_for<T>(mut probe: impl FnMut() -> Option<T>) -> Option<T> {
 /// Runs `line` and waits for the block it produces to finish.
 fn run(session: &PtySession, line: &str) -> Block {
     let previous = session.last_block().map(|block| block.id);
-    session
-        .write_input(format!("{line}\r").into_bytes())
-        .unwrap();
+    session.write_input(format!("{line}\r").into_bytes()).unwrap();
     wait_for(|| {
-        session
-            .last_block()
-            .filter(|block| Some(block.id) != previous && block.exit_code.is_some())
+        session.last_block().filter(|block| Some(block.id) != previous && block.exit_code.is_some())
     })
-    .unwrap_or_else(|| {
-        panic!(
-            "no finished block for {line:?}; screen:\n{}",
-            screen(session)
-        )
-    })
+    .unwrap_or_else(|| panic!("no finished block for {line:?}; screen:\n{}", screen(session)))
 }
 
 fn screen(session: &PtySession) -> String {
     let mut snapshot = ScreenSnapshot::new(SIZE);
     session.snapshot(&mut snapshot);
     (0..SIZE.rows)
-        .map(|row| {
-            snapshot
-                .row(row)
-                .iter()
-                .map(|cell| cell.ch)
-                .collect::<String>()
-        })
+        .map(|row| snapshot.row(row).iter().map(|cell| cell.ch).collect::<String>())
         .map(|row| row.trim_end().to_owned())
         .collect::<Vec<_>>()
         .join("\n")
@@ -166,10 +143,7 @@ fn commands_become_blocks_with_their_exit_codes() {
     assert_eq!(ok.status(), BlockStatus::Succeeded);
     assert_eq!(ok.context.shell.as_deref(), Some("zsh"));
     let cwd = ok.context.cwd.expect("cwd reported");
-    assert!(
-        cwd.ends_with(sandbox.home().file_name().unwrap().to_str().unwrap()),
-        "{cwd}"
-    );
+    assert!(cwd.ends_with(sandbox.home().file_name().unwrap().to_str().unwrap()), "{cwd}");
 
     let failed = run(&session, "(exit 7)");
     assert_eq!(failed.exit_code, Some(7));
@@ -197,12 +171,7 @@ fn blocks_are_located_on_screen() {
     assert_eq!(spans[0].status, BlockStatus::Succeeded);
     assert_eq!(spans[1].status, BlockStatus::Failed);
     // First block: its prompt line plus three lines of output.
-    assert_eq!(
-        spans[0].last_row - spans[0].first_row,
-        3,
-        "{spans:?}\n{}",
-        screen(&session)
-    );
+    assert_eq!(spans[0].last_row - spans[0].first_row, 3, "{spans:?}\n{}", screen(&session));
     assert!(spans[1].first_row > spans[0].last_row);
 
     let text = screen(&session);
@@ -223,11 +192,7 @@ fn positions_survive_scrolling_past_a_full_history() {
 
     let mut snapshot = ScreenSnapshot::new(SIZE);
     session.snapshot(&mut snapshot);
-    let span = snapshot
-        .block_spans
-        .last()
-        .copied()
-        .expect("a visible block");
+    let span = snapshot.block_spans.last().copied().expect("a visible block");
     let text = screen(&session);
     let first_line = text.lines().nth(usize::from(span.first_row)).unwrap();
     assert!(first_line.contains("echo marcador"), "{span:?}\n{text}");
@@ -251,23 +216,12 @@ fn forged_marks_are_ignored_and_the_nonce_is_not_inherited() {
     assert_eq!(block.exit_code, Some(3));
 
     // Programs started from the shell do not receive the nonce.
-    run(
-        &session,
-        "echo \"nonce=${BEERMINAL_NONCE:-none} env=$(env | grep -c BEERMINAL)\"",
-    );
-    assert!(
-        screen(&session).contains("nonce=none env=0"),
-        "{}",
-        screen(&session)
-    );
+    run(&session, "echo \"nonce=${BEERMINAL_NONCE:-none} env=$(env | grep -c BEERMINAL)\"");
+    assert!(screen(&session).contains("nonce=none env=0"), "{}", screen(&session));
 
     // The integration did not leave ZDOTDIR pointing at our directory.
     run(&session, "echo \"zdotdir=${ZDOTDIR:-unset}\"");
-    assert!(
-        screen(&session).contains("zdotdir=unset"),
-        "{}",
-        screen(&session)
-    );
+    assert!(screen(&session).contains("zdotdir=unset"), "{}", screen(&session));
 }
 
 #[test]
@@ -277,20 +231,12 @@ fn the_users_own_zshenv_and_zshrc_still_load() {
     }
     let sandbox = Sandbox::new("dotfiles");
     fs::write(sandbox.home().join(".zshenv"), "export FROM_ZSHENV=si\n").unwrap();
-    fs::write(
-        sandbox.home().join(".zshrc"),
-        "FROM_ZSHRC=si\nprecmd() { :; }\n",
-    )
-    .unwrap();
+    fs::write(sandbox.home().join(".zshrc"), "FROM_ZSHRC=si\nprecmd() { :; }\n").unwrap();
     let session = sandbox.session(1000);
 
     let block = run(&session, "echo \"env=$FROM_ZSHENV rc=$FROM_ZSHRC\"");
     assert_eq!(block.exit_code, Some(0));
-    assert!(
-        screen(&session).contains("env=si rc=si"),
-        "{}",
-        screen(&session)
-    );
+    assert!(screen(&session).contains("env=si rc=si"), "{}", screen(&session));
 }
 
 #[test]
@@ -323,34 +269,19 @@ fn the_shell_reports_prompts_names_and_the_command_cycle() {
     let names = events
         .iter()
         .find_map(|event| match event {
-            ShellEvent::NamesChanged {
-                commands,
-                variables,
-            } => Some((commands, variables)),
+            ShellEvent::NamesChanged { commands, variables } => Some((commands, variables)),
             _ => None,
         })
         .expect("names reported");
     let (names, variables) = names;
     for expected in ["HOME", "PATH", "MI_VARIABLE"] {
-        assert!(
-            variables.iter().any(|name| name == expected),
-            "missing variable {expected}"
-        );
+        assert!(variables.iter().any(|name| name == expected), "missing variable {expected}");
     }
-    assert!(
-        variables.iter().all(|name| !name.starts_with('_')),
-        "internal variables leaked"
-    );
+    assert!(variables.iter().all(|name| !name.starts_with('_')), "internal variables leaked");
     for expected in ["saluda", "mifuncion", "cd", "ls", "if"] {
-        assert!(
-            names.iter().any(|name| name == expected),
-            "missing {expected}"
-        );
+        assert!(names.iter().any(|name| name == expected), "missing {expected}");
     }
-    assert!(
-        names.iter().all(|name| !name.starts_with('_')),
-        "completion helpers leaked"
-    );
+    assert!(names.iter().all(|name| !name.starts_with('_')), "completion helpers leaked");
 
     let kinds: Vec<&str> = events
         .iter()
@@ -358,7 +289,7 @@ fn the_shell_reports_prompts_names_and_the_command_cycle() {
             ShellEvent::PromptReady(_) => Some("prompt"),
             ShellEvent::CommandStarted(_) => Some("start"),
             ShellEvent::CommandFinished(_) => Some("end"),
-            ShellEvent::NamesChanged { .. } => None,
+            _ => None,
         })
         .collect();
     assert_eq!(kinds, ["prompt", "start", "end", "prompt"]);
@@ -373,23 +304,63 @@ fn the_prompt_is_complete_when_it_is_reported() {
     fs::write(sandbox.home().join(".zshrc"), "PS1='listo> '\n").unwrap();
     let (session, events) = sandbox.session_with_events();
     let ready = wait_for(|| {
-        events
-            .lock()
-            .unwrap()
-            .iter()
-            .any(|e| matches!(e, ShellEvent::PromptReady(_)))
-            .then_some(())
+        events.lock().unwrap().iter().any(|e| matches!(e, ShellEvent::PromptReady(_))).then_some(())
     });
     assert!(ready.is_some());
 
     let mut snapshot = ScreenSnapshot::new(SIZE);
     session.snapshot(&mut snapshot);
     let cursor = snapshot.cursor.expect("cursor visible").point;
-    let line: String = snapshot
-        .row(cursor.row)
-        .iter()
-        .map(|cell| cell.ch)
-        .collect();
+    let line: String = snapshot.row(cursor.row).iter().map(|cell| cell.ch).collect();
     assert_eq!(line.trim_end(), "listo>");
     assert_eq!(cursor.col, 7, "the cursor sits right after the prompt");
+}
+
+#[test]
+fn file_queries_are_answered_without_touching_the_line() {
+    if !zsh_available() {
+        return;
+    }
+    let sandbox = Sandbox::new("query");
+    fs::create_dir_all(sandbox.home().join("datos/carpeta")).unwrap();
+    fs::write(sandbox.home().join("datos/mi archivo.txt"), "uno\n\tdos;tres\n").unwrap();
+    fs::write(sandbox.home().join("datos/.oculto"), "x").unwrap();
+    let (session, events) = sandbox.session_with_events();
+    let answer = |id: u64, query: Query| {
+        session.write_input(encode_request(id, &query)).unwrap();
+        wait_for(|| {
+            events.lock().unwrap().iter().find_map(|event| match event {
+                ShellEvent::QueryAnswered { id: answered, data } if *answered == id => {
+                    Some(data.clone())
+                }
+                _ => None,
+            })
+        })
+        .unwrap_or_else(|| panic!("no answer to {id}; screen:\n{}", screen(&session)))
+    };
+    wait_for(|| {
+        events.lock().unwrap().iter().any(|e| matches!(e, ShellEvent::PromptReady(_))).then_some(())
+    })
+    .expect("a prompt");
+    let before = screen(&session);
+
+    let listing =
+        answer(1, Query::List(sandbox.home().join("datos"))).expect("the directory exists");
+    let mut entries: Vec<&str> = listing.lines().collect();
+    entries.sort_unstable();
+    assert_eq!(entries, [".oculto", "carpeta/", "mi archivo.txt"]);
+
+    let contents = answer(2, Query::Read(sandbox.home().join("datos/mi archivo.txt")));
+    assert_eq!(contents.as_deref(), Some("uno\n\tdos;tres"));
+    assert_eq!(answer(3, Query::List(sandbox.home().join("no-existe"))), None);
+    assert_eq!(
+        answer(4, Query::Read(sandbox.home().join("datos"))),
+        None,
+        "a directory is not a file"
+    );
+
+    // Nothing was typed, shown or run because of the queries.
+    assert_eq!(screen(&session), before);
+    assert!(session.last_block().is_none());
+    assert_eq!(run(&session, "echo sigue-vivo").exit_code, Some(0));
 }

@@ -49,36 +49,18 @@ fn push_cell_rects(
     let stroke = layout.stroke();
 
     if colors.background != palette.background {
-        out.push(Rect {
-            x,
-            y,
-            width,
-            height,
-            color: colors.background,
-        });
+        out.push(Rect { x, y, width, height, color: colors.background });
     }
     if cell.flags.contains(CellFlags::HIDDEN) {
         return;
     }
     if cell.flags.contains(CellFlags::UNDERLINE) {
         let y = y + height - 2.0 * stroke;
-        out.push(Rect {
-            x,
-            y,
-            width,
-            height: stroke,
-            color: colors.foreground,
-        });
+        out.push(Rect { x, y, width, height: stroke, color: colors.foreground });
     }
     if cell.flags.contains(CellFlags::STRIKEOUT) {
         let y = y + (height / 2.0).floor();
-        out.push(Rect {
-            x,
-            y,
-            width,
-            height: stroke,
-            color: colors.foreground,
-        });
+        out.push(Rect { x, y, width, height: stroke, color: colors.foreground });
     }
 }
 
@@ -97,13 +79,7 @@ fn push_block_mark(span: &BlockSpan, palette: &Palette, layout: &Layout, out: &m
     let x = -((layout.padding + width) / 2.0).round();
     for row in span.first_row..=span.last_row {
         let y = f32::from(row) * layout.cell.height;
-        out.push(Rect {
-            x,
-            y,
-            width,
-            height: layout.cell.height,
-            color,
-        });
+        out.push(Rect { x, y, width, height: layout.cell.height, color });
     }
 }
 
@@ -123,23 +99,11 @@ fn push_thin_cursor(
     let color = palette.cursor;
     match cursor.shape {
         CursorShape::Beam => {
-            out.push(Rect {
-                x,
-                y,
-                width: stroke,
-                height: layout.cell.height,
-                color,
-            });
+            out.push(Rect { x, y, width: stroke, height: layout.cell.height, color });
         }
         CursorShape::Underline => {
             let y = y + layout.cell.height - stroke;
-            out.push(Rect {
-                x,
-                y,
-                width: layout.cell.width,
-                height: stroke,
-                color,
-            });
+            out.push(Rect { x, y, width: layout.cell.width, height: stroke, color });
         }
         CursorShape::Block | CursorShape::HollowBlock => {}
     }
@@ -150,14 +114,8 @@ mod tests {
     use super::*;
     use beerminal_core::screen::{CellPixels, Color, Cursor, GridPoint, GridSize};
 
-    const LAYOUT: Layout = Layout {
-        cell: CellPixels {
-            width: 10.0,
-            height: 20.0,
-        },
-        font_px: 16.0,
-        padding: 0.0,
-    };
+    const LAYOUT: Layout =
+        Layout { cell: CellPixels { width: 10.0, height: 20.0 }, font_px: 16.0, padding: 0.0 };
 
     fn collect(snapshot: &ScreenSnapshot) -> Vec<Rect> {
         let mut rects = Vec::new();
@@ -173,10 +131,7 @@ mod tests {
     #[test]
     fn colored_background_is_placed_on_its_cell() {
         let mut snapshot = ScreenSnapshot::new(GridSize::new(4, 2));
-        let cell = Cell {
-            bg: Color::Indexed(4),
-            ..Cell::BLANK
-        };
+        let cell = Cell { bg: Color::Indexed(4), ..Cell::BLANK };
         snapshot.set(GridPoint { col: 2, row: 1 }, cell);
         let rects = collect(&snapshot);
         assert_eq!(rects.len(), 1);
@@ -187,30 +142,17 @@ mod tests {
 
     #[test]
     fn block_marks_sit_in_the_margin_and_failures_are_red() {
-        let layout = Layout {
-            padding: 8.0,
-            ..LAYOUT
-        };
+        let layout = Layout { padding: 8.0, ..LAYOUT };
         let palette = Palette::default_dark();
         let mut snapshot = ScreenSnapshot::new(GridSize::new(4, 4));
         snapshot.block_spans = vec![
-            BlockSpan {
-                first_row: 0,
-                last_row: 1,
-                status: BlockStatus::Succeeded,
-            },
-            BlockSpan {
-                first_row: 2,
-                last_row: 2,
-                status: BlockStatus::Failed,
-            },
+            BlockSpan { first_row: 0, last_row: 1, status: BlockStatus::Succeeded },
+            BlockSpan { first_row: 2, last_row: 2, status: BlockStatus::Failed },
         ];
         let mut rects = Vec::new();
         collect_rects(&snapshot, &palette, &layout, &mut rects);
         assert_eq!(rects.len(), 3);
-        assert!(rects
-            .iter()
-            .all(|rect| rect.x < 0.0 && rect.x + rect.width <= 0.0));
+        assert!(rects.iter().all(|rect| rect.x < 0.0 && rect.x + rect.width <= 0.0));
         assert_eq!(rects[2].color, palette.ansi[1]);
         assert_eq!(rects[2].y, 40.0);
 
@@ -223,18 +165,8 @@ mod tests {
     fn underline_and_beam_cursor_are_thin() {
         let mut snapshot = ScreenSnapshot::new(GridSize::new(4, 2));
         let origin = GridPoint { col: 0, row: 0 };
-        snapshot.set(
-            origin,
-            Cell {
-                ch: 'a',
-                flags: CellFlags::UNDERLINE,
-                ..Cell::BLANK
-            },
-        );
-        snapshot.cursor = Some(Cursor {
-            point: origin,
-            shape: CursorShape::Beam,
-        });
+        snapshot.set(origin, Cell { ch: 'a', flags: CellFlags::UNDERLINE, ..Cell::BLANK });
+        snapshot.cursor = Some(Cursor { point: origin, shape: CursorShape::Beam });
         let rects = collect(&snapshot);
         assert_eq!(rects.len(), 2);
         assert_eq!(rects[0].height, 1.0);

@@ -16,10 +16,25 @@ pub struct BlockTracker {
     context: ShellContext,
     /// Where the prompt of the next command started.
     prompt_line: Option<StreamLine>,
+    /// The current prompt was already reported as ready.
+    prompt_announced: bool,
     next_id: u64,
 }
 
 impl BlockTracker {
+    /// A tracker whose blocks are numbered from `first_id`, so that several
+    /// trackers (one per shell) never produce the same block id.
+    #[must_use]
+    pub fn numbered_from(first_id: u64) -> Self {
+        Self { next_id: first_id, ..Self::default() }
+    }
+
+    /// Whether a command is running right now.
+    #[must_use]
+    pub fn is_running(&self) -> bool {
+        self.blocks.back().is_some_and(|block| block.exit_code.is_none())
+    }
+
     /// Applies a mark seen when the cursor was on `line`, `at` after session
     /// start. Returns what the interface should be told, if anything.
     pub fn handle(&mut self, mark: ShellMark, line: StreamLine, at: Duration) -> Vec<ShellEvent> {
@@ -30,8 +45,16 @@ impl BlockTracker {
                 // A prompt means nothing is running, whatever marks were missed.
                 events.extend(self.finish_running(line, at, None));
                 self.prompt_line = Some(line);
+                self.prompt_announced = false;
             }
-            ShellMark::PromptEnd => events.push(ShellEvent::PromptReady(self.context.clone())),
+            // Shells redraw their prompt (after clearing the screen, or after
+            // running a key binding); only the first drawing starts a new line.
+            ShellMark::PromptEnd if self.prompt_announced => {}
+            ShellMark::PromptEnd => {
+                self.prompt_announced = true;
+                events.push(ShellEvent::PromptReady(self.context.clone()));
+            }
+            ShellMark::Reply { id, data } => events.push(ShellEvent::QueryAnswered { id, data }),
             ShellMark::CommandStart { command } => {
                 events.extend(self.finish_running(line, at, None));
                 events.push(ShellEvent::CommandStarted(self.start(command, line, at)));
@@ -39,14 +62,11 @@ impl BlockTracker {
             ShellMark::CommandEnd { exit_code } => {
                 events.extend(self.finish_running(line, at, Some(exit_code)));
             }
-            ShellMark::Names {
-                commands,
-                variables,
-            } => {
-                events.push(ShellEvent::NamesChanged {
-                    commands,
-                    variables,
-                });
+            ShellMark::RemoteRequest { destination } => {
+                events.push(ShellEvent::RemoteRequested { destination });
+            }
+            ShellMark::Names { commands, variables } => {
+                events.push(ShellEvent::NamesChanged { commands, variables });
             }
         }
         events
@@ -77,20 +97,12 @@ impl BlockTracker {
     }
 
     fn start(&mut self, command: String, line: StreamLine, at: Duration) -> Block {
-        let first = self
-            .prompt_line
-            .take()
-            .filter(|prompt| *prompt <= line)
-            .unwrap_or(line);
+        let first = self.prompt_line.take().filter(|prompt| *prompt <= line).unwrap_or(line);
         let block = Block {
             id: self.next_id,
             command,
             context: self.context.clone(),
-            extent: Some(BlockExtent {
-                first,
-                output_start: line,
-                end: None,
-            }),
+            extent: Some(BlockExtent { first, output_start: line, end: None }),
             exit_code: None,
             started_at: at,
             duration: None,
@@ -111,10 +123,7 @@ impl BlockTracker {
         at: Duration,
         exit_code: Option<i32>,
     ) -> Option<ShellEvent> {
-        let block = self
-            .blocks
-            .back_mut()
-            .filter(|block| block.exit_code.is_none())?;
+        let block = self.blocks.back_mut().filter(|block| block.exit_code.is_none())?;
         block.exit_code = Some(exit_code.unwrap_or(-1));
         block.duration = Some(at.saturating_sub(block.started_at));
         if let Some(extent) = &mut block.extent {
@@ -134,9 +143,7 @@ mod tests {
     }
 
     fn command(text: &str) -> ShellMark {
-        ShellMark::CommandStart {
-            command: text.to_owned(),
-        }
+        ShellMark::CommandStart { command: text.to_owned() }
     }
 
     fn run(tracker: &mut BlockTracker, text: &str, prompt: i64, exit_code: i32, lines: i64) {
@@ -173,17 +180,10 @@ mod tests {
     #[test]
     fn context_is_captured_when_the_command_starts() {
         let mut tracker = BlockTracker::default();
-        let context = ShellContext {
-            cwd: Some("/tmp".to_owned()),
-            ..ShellContext::default()
-        };
+        let context = ShellContext { cwd: Some("/tmp".to_owned()), ..ShellContext::default() };
         tracker.handle(ShellMark::Context(context.clone()), StreamLine(0), secs(0));
         tracker.handle(command("pwd"), StreamLine(1), secs(0));
-        tracker.handle(
-            ShellMark::Context(ShellContext::default()),
-            StreamLine(2),
-            secs(0),
-        );
+        tracker.handle(ShellMark::Context(ShellContext::default()), StreamLine(2), secs(0));
         assert_eq!(tracker.last().unwrap().context, context);
     }
 
@@ -202,9 +202,7 @@ mod tests {
     fn events_describe_the_command_cycle() {
         let mut tracker = BlockTracker::default();
         let line = StreamLine(0);
-        assert!(tracker
-            .handle(ShellMark::PromptStart, line, secs(0))
-            .is_empty());
+        assert!(tracker.handle(ShellMark::PromptStart, line, secs(0)).is_empty());
         let ready = tracker.handle(ShellMark::PromptEnd, line, secs(0));
         assert!(matches!(ready[..], [ShellEvent::PromptReady(_)]));
         let started = tracker.handle(command("ls"), line, secs(1));
@@ -215,10 +213,7 @@ mod tests {
         assert!(
             matches!(&finished[..], [ShellEvent::CommandFinished(block)] if block.exit_code == Some(2))
         );
-        let mark = ShellMark::Names {
-            commands: vec!["ls".to_owned()],
-            variables: Vec::new(),
-        };
+        let mark = ShellMark::Names { commands: vec!["ls".to_owned()], variables: Vec::new() };
         let names = tracker.handle(mark, line, secs(2));
         assert!(
             matches!(&names[..], [ShellEvent::NamesChanged { commands, .. }] if commands == &["ls"])
@@ -226,13 +221,20 @@ mod tests {
     }
 
     #[test]
+    fn a_redrawn_prompt_is_reported_once() {
+        let mut tracker = BlockTracker::default();
+        let line = StreamLine(0);
+        tracker.handle(ShellMark::PromptStart, line, secs(0));
+        assert_eq!(tracker.handle(ShellMark::PromptEnd, line, secs(0)).len(), 1);
+        assert!(tracker.handle(ShellMark::PromptEnd, line, secs(0)).is_empty());
+        tracker.handle(ShellMark::PromptStart, line, secs(1));
+        assert_eq!(tracker.handle(ShellMark::PromptEnd, line, secs(1)).len(), 1);
+    }
+
+    #[test]
     fn stray_end_marks_are_ignored() {
         let mut tracker = BlockTracker::default();
-        tracker.handle(
-            ShellMark::CommandEnd { exit_code: 0 },
-            StreamLine(1),
-            secs(0),
-        );
+        tracker.handle(ShellMark::CommandEnd { exit_code: 0 }, StreamLine(1), secs(0));
         assert!(tracker.last().is_none());
     }
 

@@ -6,7 +6,9 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Instant;
 
-use beerminal_core::ports::{HistoryStore, NoHistory, TerminalSession};
+use beerminal_core::ports::{
+    HistoryStore, NoHistory, NoRemoteHosts, RemoteHostStore, TerminalSession,
+};
 use beerminal_infra::{
     enable_key_repeat, install_files, ConfigPaths, DataPaths, FileSettings, LocalFileSystem,
     SqliteHistory, SystemClipboard, SystemOpener,
@@ -34,6 +36,7 @@ fn main() -> ExitCode {
     let integration = install_integration(home.as_deref());
     let history_factory = history_factory(home.as_deref());
     let ui_home = home.clone();
+    let data_home = home.clone();
 
     let session_factory: SessionFactory = Box::new(move |request| {
         let shell = ShellCommand::login(request.config.shell.clone().or(login_shell), home);
@@ -53,6 +56,7 @@ fn main() -> ExitCode {
         files: Box::new(LocalFileSystem),
         home: ui_home,
         history_factory,
+        remote_hosts: remote_hosts(data_home.as_deref()),
         session_factory,
         on_first_frame: trace_first_frame(started),
     };
@@ -86,6 +90,16 @@ fn history_factory(home: Option<&Path>) -> HistoryFactory {
     })
 }
 
+/// Opens the store of remembered answers about remote shells. Without it
+/// the question is simply asked on every connection.
+fn remote_hosts(home: Option<&Path>) -> Box<dyn RemoteHostStore> {
+    let opened = home.map(|home| SqliteHistory::open(&DataPaths::under_home(home).history_db, 0));
+    match opened {
+        Some(Ok(store)) => Box::new(store),
+        _ => Box::new(NoRemoteHosts),
+    }
+}
+
 /// Writes the shell integration scripts to the user's data directory.
 /// If that fails the terminal still works, just without integration.
 fn install_integration(home: Option<&Path>) -> Option<IntegrationPaths> {
@@ -94,10 +108,7 @@ fn install_integration(home: Option<&Path>) -> Option<IntegrationPaths> {
         eprintln!("beerminal: shell integration disabled: {error}");
         return None;
     }
-    Some(IntegrationPaths {
-        directory,
-        user_zdotdir: std::env::var("ZDOTDIR").ok(),
-    })
+    Some(IntegrationPaths { directory, user_zdotdir: std::env::var("ZDOTDIR").ok() })
 }
 
 fn config_paths(home: Option<&Path>) -> ConfigPaths {
@@ -110,9 +121,6 @@ fn config_paths(home: Option<&Path>) -> ConfigPaths {
 fn trace_first_frame(started: Instant) -> Option<Box<dyn FnOnce()>> {
     std::env::var_os(TRACE_VARIABLE)?;
     Some(Box::new(move || {
-        eprintln!(
-            "beerminal: first frame after {} ms",
-            started.elapsed().as_millis()
-        );
+        eprintln!("beerminal: first frame after {} ms", started.elapsed().as_millis());
     }))
 }

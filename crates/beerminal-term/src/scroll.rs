@@ -28,9 +28,7 @@ pub(crate) struct ScrollProbe {
 impl ScrollProbe {
     pub(crate) fn before<T>(term: &Term<T>) -> Self {
         let has_history = term.grid().history_size() > 0;
-        Self {
-            newest_history_row: has_history.then(|| row_identity(term, 1)),
-        }
+        Self { newest_history_row: has_history.then(|| row_identity(term, 1)) }
     }
 
     pub(crate) fn after<T>(&self, term: &Term<T>) -> Scrolled {
@@ -65,15 +63,8 @@ mod tests {
     const HISTORY: usize = 20;
 
     fn term() -> Term<VoidListener> {
-        let config = Config {
-            scrolling_history: HISTORY,
-            ..Config::default()
-        };
-        Term::new(
-            config,
-            &TermDimensions(GridSize::new(10, ROWS)),
-            VoidListener,
-        )
+        let config = Config { scrolling_history: HISTORY, ..Config::default() };
+        Term::new(config, &TermDimensions(GridSize::new(10, ROWS)), VoidListener)
     }
 
     fn feed(term: &mut Term<VoidListener>, bytes: &[u8]) -> Scrolled {
@@ -117,19 +108,13 @@ mod tests {
         let mut term = term();
         feed(&mut term, &b"x\r\n".repeat(8));
         // Restrict scrolling to rows 2-4 and scroll inside that region.
-        assert_eq!(
-            feed(&mut term, b"\x1b[2;4r\x1b[4;1H\n\n\n"),
-            Scrolled::Lines(0)
-        );
+        assert_eq!(feed(&mut term, b"\x1b[2;4r\x1b[4;1H\n\n\n"), Scrolled::Lines(0));
     }
 
     #[test]
     fn scrolling_past_the_whole_history_is_reported_as_lost() {
         let mut term = term();
         feed(&mut term, &b"x\r\n".repeat(HISTORY + 10));
-        assert_eq!(
-            feed(&mut term, &b"z\r\n".repeat(HISTORY + ROWS as usize + 5)),
-            Scrolled::Lost
-        );
+        assert_eq!(feed(&mut term, &b"z\r\n".repeat(HISTORY + ROWS as usize + 5)), Scrolled::Lost);
     }
 }

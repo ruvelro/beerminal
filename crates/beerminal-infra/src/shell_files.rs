@@ -13,27 +13,18 @@ const PRIVATE_FILE: u32 = 0o600;
 /// The shell executes these files, so the directory is kept private to the
 /// user: nobody else may place or alter scripts in it. Files are replaced
 /// atomically and only when their contents differ.
-pub fn install_files(dir: &Path, files: &[(&str, &str)]) -> io::Result<()> {
-    DirBuilder::new()
-        .recursive(true)
-        .mode(PRIVATE_DIR)
-        .create(dir)?;
+pub fn install_files<C: AsRef<str>>(dir: &Path, files: &[(&str, C)]) -> io::Result<()> {
+    DirBuilder::new().recursive(true).mode(PRIVATE_DIR).create(dir)?;
     if fs::symlink_metadata(dir)?.file_type().is_symlink() {
-        return Err(io::Error::new(
-            ErrorKind::InvalidInput,
-            "integration directory is a symlink",
-        ));
+        return Err(io::Error::new(ErrorKind::InvalidInput, "integration directory is a symlink"));
     }
     fs::set_permissions(dir, Permissions::from_mode(PRIVATE_DIR))?;
 
     for (name, contents) in files {
         if !is_plain_file_name(name) {
-            return Err(io::Error::new(
-                ErrorKind::InvalidInput,
-                "invalid integration file name",
-            ));
+            return Err(io::Error::new(ErrorKind::InvalidInput, "invalid integration file name"));
         }
-        install_file(dir, name, contents)?;
+        install_file(dir, name, contents.as_ref())?;
     }
     Ok(())
 }

@@ -32,11 +32,8 @@ impl Layout {
         let last_row = grid.rows.saturating_sub(1);
 
         let beyond_right = column >= f32::from(grid.cols);
-        let side = if beyond_right || column.fract() >= 0.5 {
-            CellSide::Right
-        } else {
-            CellSide::Left
-        };
+        let side =
+            if beyond_right || column.fract() >= 0.5 { CellSide::Right } else { CellSide::Left };
         let point = GridPoint {
             col: (column.floor() as u16).min(last_col),
             row: (row.floor() as u16).min(last_row),
@@ -49,14 +46,8 @@ impl Layout {
 mod tests {
     use super::*;
 
-    const LAYOUT: Layout = Layout {
-        cell: CellPixels {
-            width: 10.0,
-            height: 20.0,
-        },
-        font_px: 16.0,
-        padding: 5.0,
-    };
+    const LAYOUT: Layout =
+        Layout { cell: CellPixels { width: 10.0, height: 20.0 }, font_px: 16.0, padding: 5.0 };
     const GRID: GridSize = GridSize { cols: 80, rows: 20 };
 
     #[test]

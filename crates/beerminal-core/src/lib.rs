@@ -17,6 +17,7 @@ pub mod mouse;
 pub mod paste;
 pub mod ports;
 pub mod redaction;
+pub mod remote;
 pub mod screen;
 pub mod shell;
 pub mod theme;

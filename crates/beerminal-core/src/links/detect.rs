@@ -8,20 +8,12 @@ pub fn url_at(row: &[char], column: usize) -> Option<SafeUrl> {
     if column >= row.len() || is_delimiter(row[column]) {
         return None;
     }
-    let start = row[..column]
-        .iter()
-        .rposition(|ch| is_delimiter(*ch))
-        .map_or(0, |i| i + 1);
-    let end = row[column..]
-        .iter()
-        .position(|ch| is_delimiter(*ch))
-        .map_or(row.len(), |i| column + i);
+    let start = row[..column].iter().rposition(|ch| is_delimiter(*ch)).map_or(0, |i| i + 1);
+    let end =
+        row[column..].iter().position(|ch| is_delimiter(*ch)).map_or(row.len(), |i| column + i);
     let token: String = row[start..end].iter().collect();
 
-    let scheme_offset = SafeUrl::schemes()
-        .iter()
-        .filter_map(|scheme| token.find(scheme))
-        .min()?;
+    let scheme_offset = SafeUrl::schemes().iter().filter_map(|scheme| token.find(scheme)).min()?;
     let clicked_offset: usize = row[start..column].iter().map(|ch| ch.len_utf8()).sum();
     let candidate = trim_trailing_punctuation(&token[scheme_offset..]);
     let covers_click = (scheme_offset..scheme_offset + candidate.len()).contains(&clicked_offset);
@@ -73,18 +65,12 @@ mod tests {
 
     #[test]
     fn trailing_punctuation_is_not_part_of_the_url() {
-        assert_eq!(
-            at("(https://a.io/x).", 5).as_deref(),
-            Some("https://a.io/x")
-        );
+        assert_eq!(at("(https://a.io/x).", 5).as_deref(), Some("https://a.io/x"));
         assert_eq!(
             at("https://a.io/wiki/Rust_(lang)", 5).as_deref(),
             Some("https://a.io/wiki/Rust_(lang)")
         );
-        assert_eq!(
-            at("visita https://a.io, gracias", 9).as_deref(),
-            Some("https://a.io")
-        );
+        assert_eq!(at("visita https://a.io, gracias", 9).as_deref(), Some("https://a.io"));
     }
 
     #[test]

@@ -25,6 +25,10 @@ pub(crate) fn settings_warning(warnings: &[String]) -> Option<String> {
 
 pub(crate) const CLIPBOARD_FAILED: &str = "No se pudo copiar al portapapeles";
 
+pub(crate) fn integrate_remote_question(destination: &str) -> String {
+    format!("¿Integrar la shell de «{destination}»?  Intro: sí · Esc: no (se recordará)")
+}
+
 pub(crate) const MENU_TITLE: &str = "candidatos";
 pub(crate) const MENU_HINT: &str = "Tab siguiente · ⇧Tab anterior · Intro aceptar · Esc cancelar";
 pub(crate) const SEARCH_TITLE: &str = "Historial:";
@@ -40,15 +44,9 @@ mod tests {
 
     #[test]
     fn paste_message_describes_the_risk() {
-        let risk = PasteRisk {
-            lines: 3,
-            has_control_characters: false,
-        };
+        let risk = PasteRisk { lines: 3, has_control_characters: false };
         assert!(paste_confirmation(risk).contains("3 líneas"));
-        let hidden = PasteRisk {
-            lines: 1,
-            has_control_characters: true,
-        };
+        let hidden = PasteRisk { lines: 1, has_control_characters: true };
         assert!(paste_confirmation(hidden).contains("caracteres de control"));
     }
 
@@ -56,9 +54,6 @@ mod tests {
     fn warnings_are_summarised() {
         assert_eq!(settings_warning(&[]), None);
         let warnings = ["a".to_owned(), "b".to_owned(), "c".to_owned()];
-        assert_eq!(
-            settings_warning(&warnings).as_deref(),
-            Some("Configuración: a (y 2 más)")
-        );
+        assert_eq!(settings_warning(&warnings).as_deref(), Some("Configuración: a (y 2 más)"));
     }
 }

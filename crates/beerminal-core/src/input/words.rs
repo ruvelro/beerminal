@@ -21,10 +21,7 @@ fn class_of(ch: char) -> CharClass {
 /// run of letters or one run of punctuation.
 pub(super) fn word_start_before(text: &str, from: usize) -> usize {
     let mut chars = text[..from].char_indices().rev().peekable();
-    while chars
-        .next_if(|(_, ch)| class_of(*ch) == CharClass::Space)
-        .is_some()
-    {}
+    while chars.next_if(|(_, ch)| class_of(*ch) == CharClass::Space).is_some() {}
     let Some(&(_, first)) = chars.peek() else {
         return 0;
     };
@@ -39,10 +36,7 @@ pub(super) fn word_start_before(text: &str, from: usize) -> usize {
 /// The end of the word after byte offset `from`.
 pub(super) fn word_end_after(text: &str, from: usize) -> usize {
     let mut chars = text[from..].char_indices().peekable();
-    while chars
-        .next_if(|(_, ch)| class_of(*ch) == CharClass::Space)
-        .is_some()
-    {}
+    while chars.next_if(|(_, ch)| class_of(*ch) == CharClass::Space).is_some() {}
     let Some(&(_, first)) = chars.peek() else {
         return text.len();
     };

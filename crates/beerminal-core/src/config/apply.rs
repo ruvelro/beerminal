@@ -1,6 +1,6 @@
 //! Applying individual settings with validation.
 
-use super::settings::Config;
+use super::settings::{Config, RemotePolicy};
 use super::value::{ConfigError, ConfigValue};
 use crate::theme::ThemeName;
 
@@ -28,6 +28,7 @@ impl Config {
             "shell.program" => self.shell = Some(shell_program(key, value)?),
             "shell.integration" => self.shell_integration = flag(key, value)?,
             "editor.enabled" => self.editor = flag(key, value)?,
+            "ssh.integration" => self.ssh_integration = remote_policy(key, value)?,
             "history.redact" => self.redact_history = flag(key, value)?,
             "history.entries" => {
                 let max = Self::MAX_HISTORY_ENTRIES as f32;
@@ -58,10 +59,7 @@ fn number_in(key: &str, value: &ConfigValue, min: f32, max: f32) -> Result<f32, 
     match value {
         ConfigValue::Number(number) if number.is_finite() => {
             let number = *number as f32;
-            (min..=max)
-                .contains(&number)
-                .then_some(number)
-                .ok_or_else(out_of_range)
+            (min..=max).contains(&number).then_some(number).ok_or_else(out_of_range)
         }
         _ => Err(out_of_range()),
     }
@@ -70,9 +68,7 @@ fn number_in(key: &str, value: &ConfigValue, min: f32, max: f32) -> Result<f32, 
 fn font_family(key: &str, value: &ConfigValue) -> Result<String, ConfigError> {
     let family = text(key, value)?.trim();
     let valid = !family.is_empty() && family.len() <= 100 && !family.chars().any(char::is_control);
-    valid
-        .then(|| family.to_owned())
-        .ok_or_else(|| ConfigError::invalid(key, "a font name"))
+    valid.then(|| family.to_owned()).ok_or_else(|| ConfigError::invalid(key, "a font name"))
 }
 
 fn theme_name(key: &str, value: &ConfigValue) -> Result<ThemeName, ConfigError> {
@@ -81,12 +77,19 @@ fn theme_name(key: &str, value: &ConfigValue) -> Result<ThemeName, ConfigError> 
     })
 }
 
+fn remote_policy(key: &str, value: &ConfigValue) -> Result<RemotePolicy, ConfigError> {
+    match text(key, value)? {
+        "ask" => Ok(RemotePolicy::Ask),
+        "always" => Ok(RemotePolicy::Always),
+        "never" => Ok(RemotePolicy::Never),
+        _ => Err(ConfigError::invalid(key, "\"ask\", \"always\" or \"never\"")),
+    }
+}
+
 fn shell_program(key: &str, value: &ConfigValue) -> Result<String, ConfigError> {
     let program = text(key, value)?;
     let valid = program.starts_with('/') && !program.chars().any(char::is_control);
-    valid
-        .then(|| program.to_owned())
-        .ok_or_else(|| ConfigError::invalid(key, "an absolute path"))
+    valid.then(|| program.to_owned()).ok_or_else(|| ConfigError::invalid(key, "an absolute path"))
 }
 
 #[cfg(test)]
@@ -100,19 +103,11 @@ mod tests {
     #[test]
     fn valid_entries_are_applied() {
         let mut config = Config::default();
-        config
-            .apply("font.size", &ConfigValue::Number(15.0))
-            .unwrap();
-        config
-            .apply("font.family", &text_value("JetBrains Mono"))
-            .unwrap();
+        config.apply("font.size", &ConfigValue::Number(15.0)).unwrap();
+        config.apply("font.family", &text_value("JetBrains Mono")).unwrap();
         config.apply("theme.name", &text_value("dracula")).unwrap();
-        config
-            .apply("paste.confirm", &ConfigValue::Flag(false))
-            .unwrap();
-        config
-            .apply("scrollback.lines", &ConfigValue::Number(500.0))
-            .unwrap();
+        config.apply("paste.confirm", &ConfigValue::Flag(false)).unwrap();
+        config.apply("scrollback.lines", &ConfigValue::Number(500.0)).unwrap();
         assert_eq!(config.font_size, 15.0);
         assert_eq!(config.font_family, "JetBrains Mono");
         assert_eq!(config.theme.as_str(), "dracula");
@@ -141,9 +136,7 @@ mod tests {
 
     #[test]
     fn unknown_keys_are_reported() {
-        let error = Config::default()
-            .apply("font.colour", &text_value("x"))
-            .unwrap_err();
+        let error = Config::default().apply("font.colour", &text_value("x")).unwrap_err();
         assert_eq!(error, ConfigError::UnknownKey("font.colour".to_owned()));
     }
 }

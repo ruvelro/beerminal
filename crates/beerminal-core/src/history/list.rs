@@ -22,18 +22,13 @@ impl HistoryList {
 
     /// Adds `entry` as the most recent one, replacing an older use of the same command.
     pub fn record(&mut self, entry: HistoryEntry) {
-        self.entries
-            .retain(|existing| existing.command != entry.command);
+        self.entries.retain(|existing| existing.command != entry.command);
         self.entries.insert(0, entry);
     }
 
     /// Sets the result of the most recent use of `command`.
     pub fn set_exit_code(&mut self, command: &str, exit_code: i32) {
-        if let Some(entry) = self
-            .entries
-            .iter_mut()
-            .find(|entry| entry.command == command)
-        {
+        if let Some(entry) = self.entries.iter_mut().find(|entry| entry.command == command) {
             entry.exit_code = Some(exit_code);
         }
     }
@@ -84,19 +79,11 @@ mod tests {
     use super::*;
 
     fn list(commands: &[&str]) -> HistoryList {
-        HistoryList::new(
-            commands
-                .iter()
-                .map(|command| HistoryEntry::new(command))
-                .collect(),
-        )
+        HistoryList::new(commands.iter().map(|command| HistoryEntry::new(command)).collect())
     }
 
     fn commands<'a>(entries: impl IntoIterator<Item = &'a HistoryEntry>) -> Vec<&'a str> {
-        entries
-            .into_iter()
-            .map(|entry| entry.command.as_str())
-            .collect()
+        entries.into_iter().map(|entry| entry.command.as_str()).collect()
     }
 
     #[test]
@@ -104,19 +91,13 @@ mod tests {
         let mut history = list(&["git status", "ls", "make"]);
         history.record(HistoryEntry::new("ls"));
         history.record(HistoryEntry::new("pwd"));
-        assert_eq!(
-            commands(history.entries()),
-            ["pwd", "ls", "git status", "make"]
-        );
+        assert_eq!(commands(history.entries()), ["pwd", "ls", "git status", "make"]);
     }
 
     #[test]
     fn prefix_matches_exclude_the_prefix_itself() {
         let history = list(&["git push", "ls", "git", "git pull"]);
-        assert_eq!(
-            commands(history.starting_with("git")),
-            ["git push", "git pull"]
-        );
+        assert_eq!(commands(history.starting_with("git")), ["git push", "git pull"]);
         assert_eq!(commands(history.starting_with("")).len(), 4);
     }
 
@@ -132,16 +113,8 @@ mod tests {
 
     #[test]
     fn search_requires_every_term_in_any_order() {
-        let history = list(&[
-            "docker compose up -d",
-            "git log",
-            "docker ps",
-            "Compose file",
-        ]);
-        assert_eq!(
-            commands(history.search("up docker", 10)),
-            ["docker compose up -d"]
-        );
+        let history = list(&["docker compose up -d", "git log", "docker ps", "Compose file"]);
+        assert_eq!(commands(history.search("up docker", 10)), ["docker compose up -d"]);
         assert_eq!(
             commands(history.search("COMPOSE", 10)),
             ["docker compose up -d", "Compose file"]

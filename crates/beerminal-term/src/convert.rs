@@ -7,12 +7,7 @@ use alacritty_terminal::vte::ansi::{
 use beerminal_core::screen::{Cell, CellFlags, Color, CursorShape, Rgb};
 
 pub(crate) fn cell(source: &TermCell) -> Cell {
-    Cell {
-        ch: source.c,
-        fg: color(source.fg),
-        bg: color(source.bg),
-        flags: flags(source.flags),
-    }
+    Cell { ch: source.c, fg: color(source.fg), bg: color(source.bg), flags: flags(source.flags) }
 }
 
 /// `None` when the program has hidden the cursor.
@@ -79,22 +74,10 @@ mod tests {
 
     #[test]
     fn named_ansi_colors_map_to_their_index() {
-        assert_eq!(
-            color(TermColor::Named(NamedColor::Black)),
-            Color::Indexed(0)
-        );
-        assert_eq!(
-            color(TermColor::Named(NamedColor::BrightWhite)),
-            Color::Indexed(15)
-        );
-        assert_eq!(
-            color(TermColor::Named(NamedColor::DimRed)),
-            Color::Indexed(1)
-        );
-        assert_eq!(
-            color(TermColor::Named(NamedColor::Background)),
-            Color::Background
-        );
+        assert_eq!(color(TermColor::Named(NamedColor::Black)), Color::Indexed(0));
+        assert_eq!(color(TermColor::Named(NamedColor::BrightWhite)), Color::Indexed(15));
+        assert_eq!(color(TermColor::Named(NamedColor::DimRed)), Color::Indexed(1));
+        assert_eq!(color(TermColor::Named(NamedColor::Background)), Color::Background);
     }
 
     #[test]

@@ -35,11 +35,8 @@ pub fn redact(command: &str) -> String {
 
     for range in shell_words(&command) {
         let word = &command[range.clone()];
-        let replacement = if follows_secret_introducer(&previous) {
-            MASK.to_owned()
-        } else {
-            redact_word(word)
-        };
+        let replacement =
+            if follows_secret_introducer(&previous) { MASK.to_owned() } else { redact_word(word) };
         output.push_str(&command[copied..range.start]);
         output.push_str(&replacement);
         copied = range.end;
@@ -88,9 +85,7 @@ fn redact_private_keys(command: &str) -> String {
     let mut output = String::new();
     let mut rest = command;
     while let Some(start) = rest.find(BEGIN) {
-        let Some(header_end) = rest[start..]
-            .find(END_MARK)
-            .map(|i| start + i + END_MARK.len())
+        let Some(header_end) = rest[start..].find(END_MARK).map(|i| start + i + END_MARK.len())
         else {
             break;
         };
@@ -116,38 +111,21 @@ mod tests {
 
     #[test]
     fn ordinary_commands_are_untouched() {
-        for command in [
-            "ls -la",
-            "git commit -m 'fix token parsing'",
-            "echo $HOME",
-            "make KEY=1",
-        ] {
+        for command in ["ls -la", "git commit -m 'fix token parsing'", "echo $HOME", "make KEY=1"] {
             assert_eq!(redact(command), command);
         }
     }
 
     #[test]
     fn sensitive_assignments_are_masked() {
-        assert_eq!(
-            redact("export GITHUB_TOKEN=abc123"),
-            "export GITHUB_TOKEN=[REDACTED]"
-        );
-        assert_eq!(
-            redact("DB_PASSWORD='s3 cr3t' ./run"),
-            "DB_PASSWORD=[REDACTED] ./run"
-        );
-        assert_eq!(
-            redact("curl --api-key=xyz host"),
-            "curl --api-key=[REDACTED] host"
-        );
+        assert_eq!(redact("export GITHUB_TOKEN=abc123"), "export GITHUB_TOKEN=[REDACTED]");
+        assert_eq!(redact("DB_PASSWORD='s3 cr3t' ./run"), "DB_PASSWORD=[REDACTED] ./run");
+        assert_eq!(redact("curl --api-key=xyz host"), "curl --api-key=[REDACTED] host");
     }
 
     #[test]
     fn values_after_secret_flags_are_masked_even_when_quoted() {
-        assert_eq!(
-            redact("mysql --password \"my pass\" db"),
-            "mysql --password [REDACTED] db"
-        );
+        assert_eq!(redact("mysql --password \"my pass\" db"), "mysql --password [REDACTED] db");
         assert_eq!(
             redact("curl -H 'Authorization: Bearer abc.def' x"),
             "curl -H 'Authorization: Bearer abc.def' x",
@@ -165,20 +143,14 @@ mod tests {
             redact("git clone https://ana:hunter2@example.com/r.git"),
             "git clone https://ana:[REDACTED]@example.com/r.git"
         );
-        assert_eq!(
-            redact("curl https://example.com/a:b@c"),
-            "curl https://example.com/a:b@c"
-        );
+        assert_eq!(redact("curl https://example.com/a:b@c"), "curl https://example.com/a:b@c");
         assert_eq!(redact("ssh ana@example.com"), "ssh ana@example.com");
     }
 
     #[test]
     fn well_known_token_shapes_are_masked_anywhere() {
         let token = format!("ghp_{}", "a1B2".repeat(9));
-        assert_eq!(
-            redact(&format!("echo {token} | pbcopy")),
-            "echo [REDACTED] | pbcopy"
-        );
+        assert_eq!(redact(&format!("echo {token} | pbcopy")), "echo [REDACTED] | pbcopy");
         assert_eq!(
             redact(&format!("curl -H 'Authorization: token {token}' x")),
             "curl -H 'Authorization: token [REDACTED]' x"
@@ -194,9 +166,6 @@ mod tests {
         let command =
             "echo '-----BEGIN OPENSSH PRIVATE KEY-----\nabc\ndef\n-----END OPENSSH PRIVATE KEY-----' > k";
         assert_eq!(redact(command), "echo '[REDACTED]' > k");
-        assert_eq!(
-            redact("echo -----BEGIN RSA PRIVATE KEY-----\nabc"),
-            "echo [REDACTED]"
-        );
+        assert_eq!(redact("echo -----BEGIN RSA PRIVATE KEY-----\nabc"), "echo [REDACTED]");
     }
 }

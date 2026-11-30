@@ -1,6 +1,6 @@
 //! The emulated screen plus everything derived from the output stream.
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use alacritty_terminal::grid::{Dimensions, Scroll};
 use alacritty_terminal::index::{Column, Line, Point};
@@ -11,13 +11,28 @@ use beerminal_core::ports::ScrollRequest;
 use beerminal_core::screen::{
     CellFlags, Cursor, GridPoint, GridSize, MouseTracking, ScreenSnapshot, TerminalModes,
 };
-use beerminal_core::shell::{parse_mark, MarkScanner, Segment, SessionNonce};
+use beerminal_core::shell::{
+    parse_mark, MarkScanner, Segment, SessionNonce, ShellContext, ShellEvent, ShellMark, ShellScope,
+};
 
 use crate::convert;
 use crate::dimensions::TermDimensions;
 use crate::listener::SessionListener;
 use crate::pieces::next_piece;
 use crate::scroll::{ScrollProbe, Scrolled};
+
+/// Block ids of each remote shell start this far apart, so they never clash
+/// with the local shell's or with each other's.
+const REMOTE_ID_SPACING: u64 = 1 << 32;
+
+/// A shell at the other end of a connection opened from the local shell.
+struct RemoteShell {
+    /// The secret given to that shell alone; the local one stays private.
+    nonce: SessionNonce,
+    /// What the user typed to reach it.
+    destination: String,
+    blocks: BlockTracker,
+}
 
 /// Terminal state fed by the PTY reader and read by the interface.
 pub(crate) struct Emulator {
@@ -29,6 +44,11 @@ pub(crate) struct Emulator {
     blocks: BlockTracker,
     /// Present when the shell was started with integration.
     nonce: Option<SessionNonce>,
+    /// Remote shells reached from the command the local shell is running.
+    remotes: Vec<RemoteShell>,
+    /// Destination the local shell asked to integrate, awaiting an answer.
+    pending_remote: Option<String>,
+    remotes_opened: u64,
     /// Lines pushed into history since the session started.
     scrolled: i64,
     scrollback_lines: usize,
@@ -55,6 +75,9 @@ impl Emulator {
             scanner: MarkScanner::default(),
             blocks: BlockTracker::default(),
             nonce,
+            remotes: Vec::new(),
+            pending_remote: None,
+            remotes_opened: 0,
             scrolled: 0,
             scrollback_lines,
             started: Instant::now(),
@@ -84,7 +107,7 @@ impl Emulator {
     pub(crate) fn resize(&mut self, size: GridSize) {
         self.term.resize(TermDimensions(size));
         // Resizing re-wraps and moves lines; remembered positions no longer hold.
-        self.blocks.invalidate_positions();
+        self.invalidate_positions();
     }
 
     pub(crate) fn scroll_display(&mut self, request: ScrollRequest) {
@@ -96,8 +119,35 @@ impl Emulator {
         });
     }
 
+    /// The block most recently started, in the local shell or a remote one.
     pub(crate) fn last_block(&self) -> Option<Block> {
-        self.blocks.last().cloned()
+        self.trackers().filter_map(BlockTracker::last).max_by_key(|block| block.started_at).cloned()
+    }
+
+    /// Accepts the pending request: marks signed with `nonce` will be taken
+    /// as coming from the remote shell. Returns `false` if nothing was pending.
+    pub(crate) fn accept_remote(&mut self, nonce: SessionNonce) -> bool {
+        let Some(destination) = self.pending_remote.take() else { return false };
+        self.remotes_opened += 1;
+        let blocks = BlockTracker::numbered_from(self.remotes_opened * REMOTE_ID_SPACING);
+        self.remotes.push(RemoteShell { nonce, destination, blocks });
+        true
+    }
+
+    /// Declines the pending request. Returns `false` if nothing was pending.
+    pub(crate) fn reject_remote(&mut self) -> bool {
+        self.pending_remote.take().is_some()
+    }
+
+    fn trackers(&self) -> impl Iterator<Item = &BlockTracker> {
+        std::iter::once(&self.blocks).chain(self.remotes.iter().map(|remote| &remote.blocks))
+    }
+
+    fn invalidate_positions(&mut self) {
+        self.blocks.invalidate_positions();
+        for remote in &mut self.remotes {
+            remote.blocks.invalidate_positions();
+        }
     }
 
     /// Converts a visible grid position into the emulator's coordinates.
@@ -112,10 +162,7 @@ impl Emulator {
 
     pub(crate) fn snapshot(&self, snapshot: &mut ScreenSnapshot) {
         let content = self.term.renderable_content();
-        let size = GridSize::new(
-            saturate(self.term.columns()),
-            saturate(self.term.screen_lines()),
-        );
+        let size = GridSize::new(saturate(self.term.columns()), saturate(self.term.screen_lines()));
         let offset = content.display_offset;
         snapshot.reset(size);
 
@@ -140,7 +187,12 @@ impl Emulator {
         snapshot.modes = modes(content.mode);
         if !self.in_alternate_screen() {
             let top = StreamLine(self.scrolled - i64::try_from(offset).unwrap_or(0));
-            snapshot.block_spans = visible_spans(self.blocks.blocks(), top, size.rows);
+            // Remote blocks are listed last so they draw over the local
+            // command (the connection) that contains them.
+            snapshot.block_spans = self
+                .trackers()
+                .flat_map(|tracker| visible_spans(tracker.blocks(), top, size.rows))
+                .collect();
         }
     }
 
@@ -163,7 +215,7 @@ impl Emulator {
             };
             match probe.after(&self.term) {
                 Scrolled::Lines(lines) => self.scrolled += i64::try_from(lines).unwrap_or(0),
-                Scrolled::Lost => self.blocks.invalidate_positions(),
+                Scrolled::Lost => self.invalidate_positions(),
             }
         }
     }
@@ -177,31 +229,64 @@ impl Emulator {
     }
 
     fn handle_mark(&mut self, payload: &[u8]) {
-        let Some(mark) = self
-            .nonce
-            .as_ref()
-            .and_then(|nonce| parse_mark(payload, nonce))
-        else {
-            return;
-        };
         let line = StreamLine(self.scrolled + i64::from(self.term.grid().cursor.point.line.0));
-        for event in self.blocks.handle(mark, line, self.started.elapsed()) {
-            self.term_listener.notify_shell(event);
-        }
+        let at = self.started.elapsed();
+        let local = self.nonce.as_ref().and_then(|nonce| parse_mark(payload, nonce));
+        let events = match local {
+            Some(mark) => self.handle_local(mark, line, at),
+            None => self.handle_remote(payload, line, at),
+        };
         // Without history there is nothing to anchor positions to.
         if self.scrollback_lines == 0 || self.in_alternate_screen() {
-            self.blocks.invalidate_positions();
+            self.invalidate_positions();
         }
+        for event in events {
+            self.term_listener.notify_shell(event);
+        }
+    }
+
+    fn handle_local(&mut self, mark: ShellMark, line: StreamLine, at: Duration) -> Vec<ShellEvent> {
+        if let ShellMark::RemoteRequest { destination } = &mark {
+            self.pending_remote = Some(destination.clone());
+        }
+        let events = self.blocks.handle(mark, line, at);
+        if !self.blocks.is_running() {
+            // The command that held the connections is over: their secrets die with it.
+            self.remotes.clear();
+            self.pending_remote = None;
+        }
+        events
+    }
+
+    /// Handles a mark that is not the local shell's: it is accepted only if
+    /// it carries the secret of one of the open remote shells.
+    fn handle_remote(&mut self, payload: &[u8], line: StreamLine, at: Duration) -> Vec<ShellEvent> {
+        let Some((remote, mark)) = self
+            .remotes
+            .iter_mut()
+            .find_map(|remote| parse_mark(payload, &remote.nonce).map(|mark| (remote, mark)))
+        else {
+            return Vec::new();
+        };
+        let mark = match mark {
+            // A remote shell cannot open further integrated connections.
+            ShellMark::RemoteRequest { .. } => return Vec::new(),
+            // The terminal, not the shell, says that this context is remote.
+            ShellMark::Context(context) => ShellMark::Context(ShellContext {
+                scope: ShellScope::Remote,
+                destination: Some(remote.destination.clone()),
+                ..context
+            }),
+            other => other,
+        };
+        remote.blocks.handle(mark, line, at)
     }
 }
 
 /// Maps an emulator position (negative lines are scrollback) to the visible grid.
 fn visible_point(line: i32, column: usize, display_offset: usize) -> Option<GridPoint> {
     let row = i64::from(line) + i64::try_from(display_offset).ok()?;
-    Some(GridPoint {
-        col: u16::try_from(column).ok()?,
-        row: u16::try_from(row).ok()?,
-    })
+    Some(GridPoint { col: u16::try_from(column).ok()?, row: u16::try_from(row).ok()? })
 }
 
 fn modes(mode: TermMode) -> TerminalModes {
@@ -235,11 +320,94 @@ fn saturate(value: usize) -> u16 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use beerminal_core::ports::{EventSink, SessionEvent};
+    use beerminal_core::theme::Palette;
+    use std::sync::{Arc, Mutex};
 
     #[test]
     fn scrollback_lines_shift_into_view() {
         assert_eq!(visible_point(-3, 4, 3), Some(GridPoint { col: 4, row: 0 }));
         assert_eq!(visible_point(0, 0, 0), Some(GridPoint { col: 0, row: 0 }));
+    }
+
+    /// An emulator with local nonce `1111...` whose shell events are collected.
+    fn emulator() -> (Emulator, Arc<Mutex<Vec<ShellEvent>>>) {
+        let events = Arc::new(Mutex::new(Vec::new()));
+        let collected = Arc::clone(&events);
+        let sink: EventSink = Arc::new(move |event| {
+            if let SessionEvent::Shell(event) = event {
+                collected.lock().unwrap().push(*event);
+            }
+        });
+        let (input, _queue) = std::sync::mpsc::channel();
+        let listener = SessionListener::new(sink, Palette::default_dark(), input);
+        let nonce = SessionNonce::from_random([0x11; 16]);
+        (Emulator::new(GridSize::new(40, 5), 100, Some(nonce), listener), events)
+    }
+
+    fn mark(nonce: &SessionNonce, event: &str) -> Vec<u8> {
+        format!("\x1b]7717;{};{event}\x07", nonce.as_str()).into_bytes()
+    }
+
+    #[test]
+    fn a_remote_shell_is_trusted_only_while_its_connection_lasts() {
+        let (mut emulator, events) = emulator();
+        let local = SessionNonce::from_random([0x11; 16]);
+        let remote = SessionNonce::from_random([0x22; 16]);
+        let kinds = || -> Vec<String> {
+            events.lock().unwrap().drain(..).map(|event| format!("{event:?}")).collect()
+        };
+
+        // Before any request, the remote secret means nothing.
+        emulator.process(&mark(&remote, "prompt-end"));
+        assert!(!emulator.accept_remote(remote.clone()), "nothing was requested");
+        assert!(kinds().is_empty());
+
+        emulator.process(&mark(&local, "command-start;cmd=ssh web"));
+        emulator.process(&mark(&local, "remote-request;dest=web"));
+        assert!(emulator.accept_remote(remote.clone()));
+        kinds();
+
+        // Now its marks count, and its context is stamped as remote.
+        emulator.process(&mark(&remote, "context;cwd=/srv;user=root;host=web1"));
+        emulator.process(&mark(&remote, "prompt-end"));
+        let ready = events.lock().unwrap().pop().unwrap();
+        let ShellEvent::PromptReady(context) = ready else { panic!("{ready:?}") };
+        assert_eq!(context.scope, ShellScope::Remote);
+        assert_eq!(context.destination.as_deref(), Some("web"));
+        assert_eq!(context.host.as_deref(), Some("web1"));
+
+        // A remote command does not end the local one, and ids do not clash.
+        emulator.process(&mark(&remote, "command-start;cmd=uptime"));
+        emulator.process(&mark(&remote, "command-end;status=0"));
+        assert!(emulator.blocks.is_running(), "the local ssh command is still running");
+        let remote_block = emulator.last_block().unwrap();
+        assert_eq!(remote_block.command, "uptime");
+        assert!(remote_block.id >= REMOTE_ID_SPACING);
+        assert_eq!(remote_block.context.scope, ShellScope::Remote);
+
+        // A remote shell cannot request further integrations.
+        emulator.process(&mark(&remote, "remote-request;dest=evil"));
+        assert!(!emulator.accept_remote(SessionNonce::from_random([0x33; 16])));
+
+        // When the local command ends, the remote secret is forgotten.
+        emulator.process(&mark(&local, "command-end;status=0"));
+        kinds();
+        emulator.process(&mark(&remote, "command-start;cmd=forged"));
+        assert!(kinds().is_empty());
+    }
+
+    #[test]
+    fn a_declined_or_unanswered_request_trusts_nothing() {
+        let (mut emulator, events) = emulator();
+        let local = SessionNonce::from_random([0x11; 16]);
+        emulator.process(&mark(&local, "command-start;cmd=ssh web"));
+        emulator.process(&mark(&local, "remote-request;dest=web"));
+        assert!(emulator.reject_remote());
+        assert!(!emulator.reject_remote(), "already answered");
+        events.lock().unwrap().clear();
+        emulator.process(&mark(&SessionNonce::from_random([0x22; 16]), "prompt-end"));
+        assert!(events.lock().unwrap().is_empty());
     }
 
     #[test]

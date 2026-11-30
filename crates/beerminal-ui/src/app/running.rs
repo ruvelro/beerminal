@@ -5,8 +5,8 @@ use std::sync::Arc;
 use beerminal_core::history::HistoryService;
 use beerminal_core::keys::Modifiers;
 use beerminal_core::ports::{
-    Clipboard, EventSink, ScrollRequest, SessionEvent, Settings, SettingsSource, TerminalSession,
-    UrlOpener,
+    Clipboard, EventSink, RemoteHostStore, ScrollRequest, SessionEvent, Settings, SettingsSource,
+    TerminalSession, UrlOpener,
 };
 use beerminal_core::screen::{overlay_notice, CellPixels, GridPoint, GridSize, ScreenSnapshot};
 use beerminal_core::theme::{paint_block_cursor, Appearance, Palette};
@@ -16,7 +16,7 @@ use winit::window::{Theme as WindowTheme, Window};
 
 use super::messages::{settings_warning, WINDOW_TITLE};
 use super::mouse::MouseState;
-use super::paste::Notice;
+use super::notice::Notice;
 use super::prompt::{send_to_shell, PromptController};
 use crate::error::UiError;
 use crate::gpu::Gpu;
@@ -33,6 +33,7 @@ pub(crate) struct Running {
     pub(super) settings_source: Box<dyn SettingsSource>,
     pub(super) clipboard: Box<dyn Clipboard>,
     pub(super) opener: Box<dyn UrlOpener>,
+    pub(super) remote_hosts: Box<dyn RemoteHostStore>,
     pub(super) prompt: PromptController,
     pub(super) appearance: Appearance,
     pub(super) scale: f32,
@@ -62,14 +63,13 @@ impl Running {
             files,
             home,
             history_factory,
+            remote_hosts,
             session_factory,
             on_first_frame,
         } = services;
         let loaded = settings.load();
-        let history = HistoryService::new(
-            history_factory(&loaded.config),
-            loaded.config.redact_history,
-        );
+        let history =
+            HistoryService::new(history_factory(&loaded.config), loaded.config.redact_history);
 
         let attributes = Window::default_attributes()
             .with_title(WINDOW_TITLE)
@@ -114,6 +114,7 @@ impl Running {
             settings_source: settings,
             clipboard,
             opener,
+            remote_hosts,
             prompt: PromptController::new(history, files, home),
             appearance,
             scale,
@@ -174,17 +175,15 @@ impl Running {
 
     /// The characters of a visible row, as last drawn.
     pub(super) fn row_chars(&self, point: GridPoint) -> Vec<char> {
-        self.snapshot
-            .row(point.row)
-            .iter()
-            .map(|cell| cell.ch)
-            .collect()
+        self.snapshot.row(point.row).iter().map(|cell| cell.ch).collect()
     }
 
     pub(crate) fn draw(&mut self) -> Result<(), UiError> {
         let palette = self.palette().clone();
         self.session.snapshot(&mut self.snapshot);
         self.prompt.overlay(&mut self.snapshot);
+        // Drawing may have looked at files of a remote machine; ask for them.
+        self.prompt.send_queries(self.session.as_ref())?;
         paint_block_cursor(&mut self.snapshot, &palette);
         if let Some(notice) = &self.notice {
             overlay_notice(&mut self.snapshot, notice.text());

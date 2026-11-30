@@ -59,11 +59,7 @@ mod tests {
         for spec in SPECS {
             assert!(!spec.names.is_empty());
             for sub in spec.subcommands {
-                assert!(
-                    !sub.name.is_empty() && !sub.name.contains(' '),
-                    "{:?}",
-                    sub.name
-                );
+                assert!(!sub.name.is_empty() && !sub.name.contains(' '), "{:?}", sub.name);
             }
             for (option, _) in spec.options {
                 assert!(option.starts_with('-'), "{option}");

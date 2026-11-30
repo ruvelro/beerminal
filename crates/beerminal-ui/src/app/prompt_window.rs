@@ -1,20 +1,44 @@
 //! Connects the window to the prompt controller.
 
+use beerminal_core::config::RemotePolicy;
 use beerminal_core::keys::KeyPress;
 use beerminal_core::ports::ScrollRequest;
 use beerminal_core::shell::ShellEvent;
 
-use super::messages::history_problem;
-use super::paste::Notice;
+use super::messages::{history_problem, integrate_remote_question};
+use super::notice::{Notice, Question};
 use super::prompt::KeyResult;
 use super::running::Running;
 use crate::error::UiError;
 
 impl Running {
-    pub(crate) fn shell_event(&mut self, event: ShellEvent) {
+    pub(crate) fn shell_event(&mut self, event: ShellEvent) -> Result<(), UiError> {
+        if let ShellEvent::RemoteRequested { destination } = &event {
+            return self.remote_requested(destination);
+        }
         self.prompt.shell_event(event, self.settings.config.editor);
         self.show_prompt_problem();
         self.request_redraw();
+        Ok(())
+    }
+
+    /// The local shell is connecting to a server: decide, or ask, whether to
+    /// integrate the shell at the other end.
+    fn remote_requested(&mut self, destination: &str) -> Result<(), UiError> {
+        let decided = match self.settings.config.ssh_integration {
+            RemotePolicy::Always => Some(true),
+            RemotePolicy::Never => Some(false),
+            RemotePolicy::Ask => self.remote_hosts.decision(destination),
+        };
+        match decided {
+            Some(integrate) => self.session.answer_remote(integrate)?,
+            None => {
+                let question = Question::IntegrateRemote(destination.to_owned());
+                self.notice = Some(Notice::ask(integrate_remote_question(destination), question));
+                self.request_redraw();
+            }
+        }
+        Ok(())
     }
 
     /// Text that did not come from a key press (composed characters).
@@ -38,10 +62,7 @@ impl Running {
 
     /// Lets the prompt handle a key. Returns `false` when the key must go to the program.
     pub(super) fn editing_key(&mut self, press: &KeyPress) -> Result<bool, UiError> {
-        match self
-            .prompt
-            .key(press, self.session.as_ref(), self.snapshot.modes)?
-        {
+        match self.prompt.key(press, self.session.as_ref(), self.snapshot.modes)? {
             KeyResult::NotEditing => return Ok(false),
             KeyResult::Edited => {
                 self.session.scroll(ScrollRequest::Bottom);
@@ -51,6 +72,7 @@ impl Running {
             // replaces the edited text without a flicker.
             KeyResult::SentToShell => {}
         }
+        self.prompt.send_queries(self.session.as_ref())?;
         self.show_prompt_problem();
         Ok(true)
     }

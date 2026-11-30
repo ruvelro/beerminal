@@ -37,7 +37,10 @@ confirm = true          # preguntar antes de pegar varias líneas o caracteres d
 
 [shell]
 program = "/bin/zsh"    # ruta absoluta; por defecto, tu shell de inicio de sesión
-integration = true      # bloques y códigos de salida (solo zsh); no toca tus dotfiles
+integration = true      # bloques y códigos de salida (zsh y bash); no toca tus dotfiles
+
+[ssh]
+integration = "ask"     # integrar la shell de los servidores: "ask", "always" o "never"
 
 [editor]
 enabled = true          # editar la línea en Beerminal (historial, resaltado); false: zsh clásico
@@ -109,6 +112,19 @@ Intro añade una línea en vez de ejecutar.
 Colores: comando válido en verde, desconocido en rojo, opciones en cian, cadenas en
 amarillo, variables en magenta, operadores en azul y rutas existentes subrayadas. Salen de
 los colores ANSI del tema.
+
+## Servidores (SSH)
+
+Al ejecutar `ssh servidor` de forma interactiva, Beerminal pregunta la primera vez si integrar
+la shell de ese servidor (Intro: sí, Esc: no) y recuerda la respuesta. Con la integración, en el
+servidor tienes lo mismo que en local: bloques, editor, resaltado, historial y Tab, que
+consulta los archivos y ramas de git del propio servidor.
+
+El historial de cada servidor se guarda aparte, en tu Mac, y solo aparece cuando estás
+conectado a él. No se instala nada en el servidor; con zsh remoto se usa un directorio
+temporal que se borra al arrancar. Funciona con bash y zsh remotos; con otras shells la
+conexión es un `ssh` normal. Los comandos directos (`ssh servidor uptime`), los túneles
+(`-N`, `-L` sin shell) y `scp` no se tocan.
 
 ## Diagnóstico
 

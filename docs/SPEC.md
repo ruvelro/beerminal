@@ -1,6 +1,6 @@
 # Beerminal — Especificación v0.1
 
-Estado: **M0 a M4 implementados**; M5–M7 pendientes.
+Estado: **M0 a M5 implementados**; M6 y M7 pendientes.
 
 ## 1. Objetivo
 
@@ -415,6 +415,36 @@ Cada hito termina con algo usable y con las mediciones del apartado 2 repetidas.
 - **Límites del autocompletado (M4):** la consulta de archivos se hace en el hilo de interfaz al
   pulsar Tab; solo funciona en la shell local (en servidores llegará con M5); la coincidencia es
   por prefijo, luego sin distinguir mayúsculas y, por último, por letras en orden.
+- **Bash (M5):** integrado desde la versión 3.2 (la de macOS). Se arranca con el script de
+  integración como `--rcfile`, que antes carga lo que cargaría una shell de inicio de sesión. Un
+  comando que es solo un subshell, como `(exit 1)`, se detecta al terminar (por el historial de
+  bash), así que su bloque no abarca su salida. En bash 3.2 no hay pegado delimitado: una línea
+  de varias líneas enviada desde el editor se ejecuta línea a línea.
+- **Sesiones SSH (M5):** la integración local define una función `ssh` que actúa solo en
+  conexiones interactivas (sin comando remoto, sin `-N`, `-W`, `-T`…). Pide permiso al terminal;
+  este genera un **nonce distinto para la shell remota** y se lo entrega por el canal del teclado
+  con el eco desactivado. El nonce local nunca sale de la máquina, y el remoto deja de valer
+  cuando termina el comando `ssh`. Una shell remota no puede pedir más integraciones.
+- **Arranque remoto (M5):** los scripts viajan codificados en el comando de `ssh` y se evalúan
+  con `sh`, sea cual sea la shell de inicio de sesión del servidor. Para bash no se escribe nada
+  en el servidor. Para zsh, que solo lee sus archivos de inicio de un directorio, se crea un
+  directorio temporal privado que el propio script borra en cuanto zsh lo ha leído (desviación
+  de «sin escribir nada en el servidor»). Cualquier otra shell arranca normal, sin integración.
+- **Consentimiento (M5):** `ssh.integration = "ask"` (por defecto) pregunta la primera vez por
+  destino y recuerda la respuesta en la base de datos; `"always"` y `"never"` no preguntan.
+- **Historial por servidor (M5):** la clave es usuario, host y si la shell es remota. Es el
+  terminal, no la shell, quien marca un contexto como remoto, de modo que un servidor que diga
+  llamarse como tu Mac no puede escribir en tu historial local. La base de datos existente se
+  migra sola (todo lo anterior se considera local).
+- **Archivos remotos (M5):** el terminal pregunta a la shell remota tecleándole una secuencia de
+  teclas (`ESC [ 7717 ~`) seguida de `id;ls|cat;ruta` y un separador; la shell responde con una
+  marca autenticada. La ruta se codifica para que no pueda contener separadores ni caracteres de
+  control, y la shell solo lista o lee, nunca evalúa. Solo se pregunta mientras hay un prompt
+  esperando, como máximo 48 veces por línea, y archivos de hasta 256 KB. Tab no bloquea: si la
+  respuesta aún no ha llegado, se completa cuando llega.
+- **Pendiente de M5:** la paleta de hosts (va con la paleta de comandos de M7), sesiones SSH
+  anidadas, fish, y probarlo contra un servidor SSH real: las pruebas usan un `ssh` simulado que
+  ejecuta el comando remoto con otra carpeta personal y otra shell en esta misma máquina.
 - **Pendiente de M1:** campana, importador de temas, paleta para cambiar de tema, subrayado de
   enlaces al pasar el ratón, desplazamiento automático al seleccionar más allá del borde.
 - **Mensajes:** los avisos de configuración mezclan español con el detalle del error en inglés.

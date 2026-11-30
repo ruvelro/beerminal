@@ -26,10 +26,7 @@ impl FileSystem for FakeFiles {
     }
 
     fn read(&self, path: &Path, max_bytes: u64) -> Option<Vec<u8>> {
-        self.0
-            .get(path)
-            .filter(|bytes| bytes.len() as u64 <= max_bytes)
-            .cloned()
+        self.0.get(path).filter(|bytes| bytes.len() as u64 <= max_bytes).cloned()
     }
 
     fn list_dir(&self, path: &Path, limit: usize) -> Option<Vec<DirEntry>> {
@@ -42,10 +39,7 @@ impl FileSystem for FakeFiles {
             let Some(first) = parts.next() else { continue };
             let name = first.as_os_str().to_string_lossy().into_owned();
             if entries.iter().all(|entry| entry.name != name) {
-                entries.push(DirEntry {
-                    name,
-                    is_dir: parts.next().is_some(),
-                });
+                entries.push(DirEntry { name, is_dir: parts.next().is_some() });
             }
         }
         (!entries.is_empty()).then(|| entries.into_iter().take(limit).collect())

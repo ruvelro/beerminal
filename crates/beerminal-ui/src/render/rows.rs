@@ -52,8 +52,7 @@ impl RowCache {
         family: &str,
         layout: &Layout,
     ) {
-        self.rows
-            .resize_with(usize::from(snapshot.size().rows), Row::default);
+        self.rows.resize_with(usize::from(snapshot.size().rows), Row::default);
         for (index, row) in self.rows.iter_mut().enumerate() {
             let cells = snapshot.row(u16::try_from(index).unwrap_or(u16::MAX));
             let fingerprint = Some(fingerprint(cells));
@@ -88,15 +87,11 @@ fn shape_row(
 ) {
     row.runs.truncate(spans.len());
     while row.runs.len() < spans.len() {
-        row.runs.push(Run {
-            column: 0,
-            buffer: new_buffer(font_system, layout),
-        });
+        row.runs.push(Run { column: 0, buffer: new_buffer(font_system, layout) });
     }
     for (run, span) in row.runs.iter_mut().zip(spans) {
-        let mut attrs = Attrs::new()
-            .family(Family::Name(family))
-            .color(glyph_color(span.style.color));
+        let mut attrs =
+            Attrs::new().family(Family::Name(family)).color(glyph_color(span.style.color));
         if span.style.bold {
             attrs = attrs.weight(Weight::BOLD);
         }
@@ -104,17 +99,13 @@ fn shape_row(
             attrs = attrs.style(Style::Italic);
         }
         run.column = span.column;
-        run.buffer
-            .set_text(&text[span.range.clone()], &attrs, Shaping::Advanced, None);
+        run.buffer.set_text(&text[span.range.clone()], &attrs, Shaping::Advanced, None);
         run.buffer.shape_until_scroll(font_system, false);
     }
 }
 
 fn new_buffer(font_system: &mut FontSystem, layout: &Layout) -> Buffer {
-    let mut buffer = Buffer::new(
-        font_system,
-        Metrics::new(layout.font_px, layout.cell.height),
-    );
+    let mut buffer = Buffer::new(font_system, Metrics::new(layout.font_px, layout.cell.height));
     buffer.set_wrap(Wrap::None);
     buffer.set_size(None, Some(layout.cell.height));
     buffer

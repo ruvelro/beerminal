@@ -25,11 +25,7 @@ impl SessionNonce {
         if candidate.len() != expected.len() {
             return false;
         }
-        expected
-            .iter()
-            .zip(candidate)
-            .fold(0u8, |diff, (a, b)| diff | (a ^ b))
-            == 0
+        expected.iter().zip(candidate).fold(0u8, |diff, (a, b)| diff | (a ^ b)) == 0
     }
 }
 

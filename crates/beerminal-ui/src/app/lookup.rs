@@ -30,9 +30,7 @@ impl Lookup for ShellLookup<'_> {
         }
         let exists = resolve_shell_path(word, self.cwd, self.home)
             .is_some_and(|path| self.files.exists(&path));
-        self.checked_paths
-            .borrow_mut()
-            .insert(word.to_owned(), exists);
+        self.checked_paths.borrow_mut().insert(word.to_owned(), exists);
         exists
     }
 }
@@ -82,11 +80,8 @@ mod tests {
 
     #[test]
     fn each_path_is_checked_once() {
-        let (files, cache, names) = (
-            OneFile(Cell::new(0)),
-            RefCell::new(HashMap::new()),
-            HashSet::new(),
-        );
+        let (files, cache, names) =
+            (OneFile(Cell::new(0)), RefCell::new(HashMap::new()), HashSet::new());
         let lookup = ShellLookup {
             names: &names,
             files: &files,
@@ -98,10 +93,6 @@ mod tests {
         assert!(lookup.path_exists("src"));
         assert!(!lookup.path_exists("nada"));
         assert!(!lookup.path_exists("*.rs"));
-        assert_eq!(
-            files.0.get(),
-            2,
-            "the pattern is never looked up and repeats are cached"
-        );
+        assert_eq!(files.0.get(), 2, "the pattern is never looked up and repeats are cached");
     }
 }

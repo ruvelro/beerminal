@@ -16,10 +16,7 @@ impl LineBuffer {
     #[must_use]
     pub fn with_text(text: &str) -> Self {
         let text = sanitize(text);
-        Self {
-            cursor: text.len(),
-            text,
-        }
+        Self { cursor: text.len(), text }
     }
 
     #[must_use]
@@ -121,9 +118,7 @@ impl LineBuffer {
             return false;
         }
         let column = self.text[start..self.cursor].chars().count();
-        let previous_start = self.text[..start - 1]
-            .rfind('\n')
-            .map_or(0, |index| index + 1);
+        let previous_start = self.text[..start - 1].rfind('\n').map_or(0, |index| index + 1);
         self.cursor = offset_of_column(&self.text, previous_start, start - 1, column);
         true
     }
@@ -136,9 +131,8 @@ impl LineBuffer {
         }
         let column = self.text[self.line_start()..self.cursor].chars().count();
         let next_start = end + 1;
-        let next_end = self.text[next_start..]
-            .find('\n')
-            .map_or(self.text.len(), |i| next_start + i);
+        let next_end =
+            self.text[next_start..].find('\n').map_or(self.text.len(), |i| next_start + i);
         self.cursor = offset_of_column(&self.text, next_start, next_end, column);
         true
     }
@@ -159,10 +153,7 @@ impl LineBuffer {
     }
 
     fn previous_boundary(&self) -> usize {
-        self.text[..self.cursor]
-            .char_indices()
-            .next_back()
-            .map_or(0, |(index, _)| index)
+        self.text[..self.cursor].char_indices().next_back().map_or(0, |(index, _)| index)
     }
 
     fn next_boundary(&self) -> usize {
@@ -173,15 +164,11 @@ impl LineBuffer {
     }
 
     fn line_start(&self) -> usize {
-        self.text[..self.cursor]
-            .rfind('\n')
-            .map_or(0, |index| index + 1)
+        self.text[..self.cursor].rfind('\n').map_or(0, |index| index + 1)
     }
 
     fn line_end(&self) -> usize {
-        self.text[self.cursor..]
-            .find('\n')
-            .map_or(self.text.len(), |index| self.cursor + index)
+        self.text[self.cursor..].find('\n').map_or(self.text.len(), |index| self.cursor + index)
     }
 }
 
@@ -195,10 +182,7 @@ fn sanitize(text: &str) -> String {
 
 /// Byte offset of the `column`-th character of the line `start..end`, or its end.
 fn offset_of_column(text: &str, start: usize, end: usize, column: usize) -> usize {
-    text[start..end]
-        .char_indices()
-        .nth(column)
-        .map_or(end, |(index, _)| start + index)
+    text[start..end].char_indices().nth(column).map_or(end, |(index, _)| start + index)
 }
 
 #[cfg(test)]

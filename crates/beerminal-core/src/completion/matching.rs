@@ -75,17 +75,11 @@ mod tests {
     use crate::completion::CandidateKind;
 
     fn files(names: &[&str]) -> Vec<Candidate> {
-        names
-            .iter()
-            .map(|name| Candidate::new(*name, CandidateKind::File))
-            .collect()
+        names.iter().map(|name| Candidate::new(*name, CandidateKind::File)).collect()
     }
 
     fn texts(candidates: &[Candidate]) -> Vec<&str> {
-        candidates
-            .iter()
-            .map(|candidate| candidate.text.as_str())
-            .collect()
+        candidates.iter().map(|candidate| candidate.text.as_str()).collect()
     }
 
     #[test]

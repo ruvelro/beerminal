@@ -104,13 +104,7 @@ impl ScreenSnapshot {
         self.cells.resize(self.size.cell_count(), Cell::BLANK);
         self.cursor = self.cursor.and_then(|cursor| {
             let row = cursor.point.row.checked_sub(lines)?;
-            Some(Cursor {
-                point: GridPoint {
-                    row,
-                    ..cursor.point
-                },
-                ..cursor
-            })
+            Some(Cursor { point: GridPoint { row, ..cursor.point }, ..cursor })
         });
         self.block_spans.retain_mut(|span| {
             span.first_row = span.first_row.saturating_sub(lines);
@@ -174,15 +168,10 @@ mod tests {
         use crate::block::{BlockSpan, BlockStatus};
         let mut snapshot = ScreenSnapshot::new(GridSize::new(2, 4));
         snapshot.set(GridPoint { col: 0, row: 2 }, cell('x'));
-        snapshot.cursor = Some(Cursor {
-            point: GridPoint { col: 1, row: 3 },
-            shape: CursorShape::Block,
-        });
-        let span = |first_row, last_row| BlockSpan {
-            first_row,
-            last_row,
-            status: BlockStatus::Succeeded,
-        };
+        snapshot.cursor =
+            Some(Cursor { point: GridPoint { col: 1, row: 3 }, shape: CursorShape::Block });
+        let span =
+            |first_row, last_row| BlockSpan { first_row, last_row, status: BlockStatus::Succeeded };
         snapshot.block_spans = vec![span(0, 0), span(1, 3)];
 
         snapshot.scroll_up(1);

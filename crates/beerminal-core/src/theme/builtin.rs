@@ -9,12 +9,8 @@ pub const DEFAULT_DARK_THEME: &str = "beerminal-dark";
 pub const DEFAULT_LIGHT_THEME: &str = "beerminal-light";
 
 /// Names accepted by [`builtin_theme`].
-pub const BUILTIN_THEME_NAMES: [&str; 4] = [
-    DEFAULT_DARK_THEME,
-    DEFAULT_LIGHT_THEME,
-    "dracula",
-    "solarized-dark",
-];
+pub const BUILTIN_THEME_NAMES: [&str; 4] =
+    [DEFAULT_DARK_THEME, DEFAULT_LIGHT_THEME, "dracula", "solarized-dark"];
 
 /// Colors of a built-in theme as `0xRRGGBB` values.
 struct Colors {
@@ -68,10 +64,7 @@ pub fn builtin_theme(name: &ThemeName) -> Option<Theme> {
         "solarized-dark" => palette_of(&SOLARIZED_DARK),
         _ => return None,
     };
-    Some(Theme {
-        name: name.clone(),
-        palette,
-    })
+    Some(Theme { name: name.clone(), palette })
 }
 
 fn palette_of(colors: &Colors) -> Palette {

@@ -19,9 +19,6 @@ pub enum ConfigError {
 
 impl ConfigError {
     pub(super) fn invalid(key: &str, expected: &'static str) -> Self {
-        Self::Invalid {
-            key: key.to_owned(),
-            expected,
-        }
+        Self::Invalid { key: key.to_owned(), expected }
     }
 }

@@ -39,12 +39,7 @@ pub struct Modifiers {
 }
 
 impl Modifiers {
-    pub const NONE: Self = Self {
-        shift: false,
-        control: false,
-        alt: false,
-        command: false,
-    };
+    pub const NONE: Self = Self { shift: false, control: false, alt: false, command: false };
 
     /// xterm's modifier parameter (`1 + shift + 2*alt + 4*control`), if any is held.
     #[must_use]

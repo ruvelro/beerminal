@@ -1,6 +1,6 @@
 //! A remembered command and the machine it belongs to.
 
-use crate::shell::ShellContext;
+use crate::shell::{ShellContext, ShellScope};
 
 /// Identifies whose history an entry belongs to: one per user and machine,
 /// so commands run on a server never mix with local ones.
@@ -8,6 +8,10 @@ use crate::shell::ShellContext;
 pub struct HostKey {
     pub user: String,
     pub host: String,
+    /// Whether the shell was reached over a connection. A remote shell names
+    /// itself, so its history is kept apart from the local one even if it
+    /// claims this machine's user and host name.
+    pub remote: bool,
 }
 
 impl HostKey {
@@ -16,7 +20,7 @@ impl HostKey {
     pub fn from_context(context: &ShellContext) -> Option<Self> {
         let user = context.user.clone().filter(|user| !user.is_empty())?;
         let host = context.host.clone().filter(|host| !host.is_empty())?;
-        Some(Self { user, host })
+        Some(Self { user, host, remote: context.scope == ShellScope::Remote })
     }
 }
 
@@ -33,11 +37,6 @@ pub struct HistoryEntry {
 impl HistoryEntry {
     #[must_use]
     pub fn new(command: &str) -> Self {
-        Self {
-            command: command.to_owned(),
-            cwd: None,
-            exit_code: None,
-            started_at: 0,
-        }
+        Self { command: command.to_owned(), cwd: None, exit_code: None, started_at: 0 }
     }
 }

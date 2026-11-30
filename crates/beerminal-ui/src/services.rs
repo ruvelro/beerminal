@@ -4,8 +4,8 @@ use beerminal_core::config::Config;
 use std::path::PathBuf;
 
 use beerminal_core::ports::{
-    Clipboard, EventSink, FileSystem, HistoryStore, SessionError, SettingsSource, TerminalSession,
-    UrlOpener,
+    Clipboard, EventSink, FileSystem, HistoryStore, RemoteHostStore, SessionError, SettingsSource,
+    TerminalSession, UrlOpener,
 };
 use beerminal_core::screen::{CellPixels, GridSize};
 use beerminal_core::theme::Palette;
@@ -35,6 +35,8 @@ pub struct Services {
     /// The user's home directory, to resolve `~` in paths.
     pub home: Option<PathBuf>,
     pub history_factory: HistoryFactory,
+    /// Remembered answers about integrating remote shells.
+    pub remote_hosts: Box<dyn RemoteHostStore>,
     pub session_factory: SessionFactory,
     /// Called once, right after the first frame reaches the screen.
     pub on_first_frame: Option<Box<dyn FnOnce()>>,

@@ -15,11 +15,7 @@ pub fn command_to_store(command: &str, redact_secrets: bool) -> Option<String> {
     if trimmed.is_empty() {
         return None;
     }
-    Some(if redact_secrets {
-        redact(trimmed)
-    } else {
-        trimmed.to_owned()
-    })
+    Some(if redact_secrets { redact(trimmed) } else { trimmed.to_owned() })
 }
 
 /// Turns commands read from a shell's history file (oldest first) into
@@ -36,12 +32,7 @@ pub fn entries_to_import(
         .skip(skip)
         .filter_map(|(command, started_at)| {
             let command = command_to_store(&command, redact_secrets)?;
-            Some(super::entry::HistoryEntry {
-                command,
-                cwd: None,
-                exit_code: None,
-                started_at,
-            })
+            Some(super::entry::HistoryEntry { command, cwd: None, exit_code: None, started_at })
         })
         .collect()
 }
@@ -52,10 +43,7 @@ mod tests {
 
     #[test]
     fn ordinary_commands_are_stored_trimmed() {
-        assert_eq!(
-            command_to_store("ls -la  \n", true).as_deref(),
-            Some("ls -la")
-        );
+        assert_eq!(command_to_store("ls -la  \n", true).as_deref(), Some("ls -la"));
     }
 
     #[test]
@@ -84,9 +72,6 @@ mod tests {
     fn redaction_is_optional() {
         let command = "export API_TOKEN=abc123";
         assert_eq!(command_to_store(command, false).as_deref(), Some(command));
-        assert_eq!(
-            command_to_store(command, true).as_deref(),
-            Some("export API_TOKEN=[REDACTED]")
-        );
+        assert_eq!(command_to_store(command, true).as_deref(), Some("export API_TOKEN=[REDACTED]"));
     }
 }

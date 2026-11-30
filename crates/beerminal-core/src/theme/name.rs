@@ -21,10 +21,7 @@ impl ThemeName {
 
     /// A known-valid name, for the constants of built-in themes.
     pub(crate) fn from_builtin(name: &'static str) -> Self {
-        debug_assert!(
-            Self::parse(name).is_some(),
-            "invalid built-in theme name {name}"
-        );
+        debug_assert!(Self::parse(name).is_some(), "invalid built-in theme name {name}");
         Self(name.to_owned())
     }
 
@@ -46,16 +43,7 @@ mod tests {
 
     #[test]
     fn rejects_path_tricks_and_odd_characters() {
-        for bad in [
-            "",
-            "../secret",
-            "a/b",
-            "a.toml",
-            "Dark",
-            "con espacio",
-            "a\0b",
-            "~",
-        ] {
+        for bad in ["", "../secret", "a/b", "a.toml", "Dark", "con espacio", "a\0b", "~"] {
             assert!(ThemeName::parse(bad).is_none(), "{bad:?}");
         }
         assert!(ThemeName::parse(&"a".repeat(65)).is_none());

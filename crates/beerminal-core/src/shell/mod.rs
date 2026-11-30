@@ -10,7 +10,7 @@ mod mark;
 mod nonce;
 mod scanner;
 
-pub use context::ShellContext;
+pub use context::{ShellContext, ShellScope};
 pub use event::ShellEvent;
 pub use mark::{parse_mark, ShellMark};
 pub use nonce::SessionNonce;

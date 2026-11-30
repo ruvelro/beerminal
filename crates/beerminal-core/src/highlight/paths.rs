@@ -42,20 +42,11 @@ mod tests {
 
     #[test]
     fn relative_absolute_and_home_paths() {
-        assert_eq!(
-            resolve("src/main.rs"),
-            Some(PathBuf::from("/work/proj/src/main.rs"))
-        );
+        assert_eq!(resolve("src/main.rs"), Some(PathBuf::from("/work/proj/src/main.rs")));
         assert_eq!(resolve("/etc/hosts"), Some(PathBuf::from("/etc/hosts")));
         assert_eq!(resolve("~"), Some(PathBuf::from("/Users/ana")));
-        assert_eq!(
-            resolve("~/notas.txt"),
-            Some(PathBuf::from("/Users/ana/notas.txt"))
-        );
-        assert_eq!(
-            resolve(r"mi\ carpeta"),
-            Some(PathBuf::from("/work/proj/mi carpeta"))
-        );
+        assert_eq!(resolve("~/notas.txt"), Some(PathBuf::from("/Users/ana/notas.txt")));
+        assert_eq!(resolve(r"mi\ carpeta"), Some(PathBuf::from("/work/proj/mi carpeta")));
     }
 
     #[test]
@@ -69,9 +60,6 @@ mod tests {
     fn missing_context_gives_no_answer() {
         assert_eq!(resolve_shell_path("src", None, None), None);
         assert_eq!(resolve_shell_path("~/x", Some("/"), None), None);
-        assert_eq!(
-            resolve_shell_path("/abs", None, None),
-            Some(PathBuf::from("/abs"))
-        );
+        assert_eq!(resolve_shell_path("/abs", None, None), Some(PathBuf::from("/abs")));
     }
 }

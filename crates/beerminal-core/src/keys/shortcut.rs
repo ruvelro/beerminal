@@ -42,47 +42,25 @@ mod tests {
     use super::*;
     use crate::keys::{Modifiers, NamedKey};
 
-    const COMMAND: Modifiers = Modifiers {
-        command: true,
-        ..Modifiers::NONE
-    };
+    const COMMAND: Modifiers = Modifiers { command: true, ..Modifiers::NONE };
 
     fn press(key: Key, modifiers: Modifiers) -> KeyPress {
-        KeyPress {
-            key,
-            modifiers,
-            text: None,
-        }
+        KeyPress { key, modifiers, text: None }
     }
 
     #[test]
     fn command_letters_map_to_commands() {
-        assert_eq!(
-            app_command(&press(Key::Char('c'), COMMAND)),
-            Some(AppCommand::Copy)
-        );
-        assert_eq!(
-            app_command(&press(Key::Char('V'), COMMAND)),
-            Some(AppCommand::Paste)
-        );
-        assert_eq!(
-            app_command(&press(Key::Char('+'), COMMAND)),
-            Some(AppCommand::ZoomIn)
-        );
+        assert_eq!(app_command(&press(Key::Char('c'), COMMAND)), Some(AppCommand::Copy));
+        assert_eq!(app_command(&press(Key::Char('V'), COMMAND)), Some(AppCommand::Paste));
+        assert_eq!(app_command(&press(Key::Char('+'), COMMAND)), Some(AppCommand::ZoomIn));
         assert_eq!(app_command(&press(Key::Char('x'), COMMAND)), None);
     }
 
     #[test]
     fn other_modifier_combinations_are_left_alone() {
         assert_eq!(app_command(&press(Key::Char('c'), Modifiers::NONE)), None);
-        let control_command = Modifiers {
-            control: true,
-            ..COMMAND
-        };
+        let control_command = Modifiers { control: true, ..COMMAND };
         assert_eq!(app_command(&press(Key::Char('c'), control_command)), None);
-        assert_eq!(
-            app_command(&press(Key::Named(NamedKey::Enter), COMMAND)),
-            None
-        );
+        assert_eq!(app_command(&press(Key::Named(NamedKey::Enter), COMMAND)), None);
     }
 }

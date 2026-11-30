@@ -7,9 +7,6 @@ pub(crate) struct Commands;
 
 impl Source for Commands {
     fn candidates(&self, _word: &str, env: &Environment<'_>) -> Vec<Candidate> {
-        env.commands
-            .iter()
-            .map(|name| Candidate::new(name, CandidateKind::Command))
-            .collect()
+        env.commands.iter().map(|name| Candidate::new(name, CandidateKind::Command)).collect()
     }
 }

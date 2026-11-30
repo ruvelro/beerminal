@@ -75,11 +75,8 @@ impl Running {
             return Ok(());
         }
         if self.reports_mouse() {
-            let action = if pressed {
-                MouseAction::Press(button)
-            } else {
-                MouseAction::Release(button)
-            };
+            let action =
+                if pressed { MouseAction::Press(button) } else { MouseAction::Release(button) };
             return self.report(action, point);
         }
         if pressed && button == MouseButton::Left {
@@ -127,11 +124,7 @@ impl Running {
             let Some((point, _)) = self.mouse.position else {
                 return Ok(());
             };
-            let action = if lines > 0 {
-                MouseAction::WheelUp
-            } else {
-                MouseAction::WheelDown
-            };
+            let action = if lines > 0 { MouseAction::WheelUp } else { MouseAction::WheelDown };
             for _ in 0..lines.unsigned_abs().min(20) {
                 self.report(action, point)?;
             }

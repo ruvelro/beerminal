@@ -42,9 +42,7 @@ impl Gpu {
         let instance = Instance::new(InstanceDescriptor::new_with_display_handle(Box::new(
             event_loop.owned_display_handle(),
         )));
-        let surface = instance
-            .create_surface(Arc::clone(&window))
-            .map_err(gpu_error)?;
+        let surface = instance.create_surface(Arc::clone(&window)).map_err(gpu_error)?;
         let adapter = instance
             .request_adapter(&RequestAdapterOptions {
                 // A terminal draws little; prefer the efficient GPU.
@@ -54,10 +52,8 @@ impl Gpu {
             })
             .await
             .map_err(gpu_error)?;
-        let (device, queue) = adapter
-            .request_device(&DeviceDescriptor::default())
-            .await
-            .map_err(gpu_error)?;
+        let (device, queue) =
+            adapter.request_device(&DeviceDescriptor::default()).await.map_err(gpu_error)?;
 
         let size = window.inner_size();
         let config = SurfaceConfiguration {
@@ -73,14 +69,7 @@ impl Gpu {
         };
         surface.configure(&device, &config);
 
-        Ok(Self {
-            instance,
-            device,
-            queue,
-            surface,
-            config,
-            window,
-        })
+        Ok(Self { instance, device, queue, surface, config, window })
     }
 
     pub(crate) fn window(&self) -> &Window {
@@ -106,10 +95,8 @@ impl Gpu {
                 Ok(Frame::Retry)
             }
             CurrentSurfaceTexture::Lost => {
-                self.surface = self
-                    .instance
-                    .create_surface(Arc::clone(&self.window))
-                    .map_err(gpu_error)?;
+                self.surface =
+                    self.instance.create_surface(Arc::clone(&self.window)).map_err(gpu_error)?;
                 self.surface.configure(&self.device, &self.config);
                 Ok(Frame::Retry)
             }

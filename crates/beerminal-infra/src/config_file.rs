@@ -58,20 +58,14 @@ mod tests {
     #[test]
     fn syntax_errors_fall_back_to_defaults() {
         let mut warnings = Vec::new();
-        assert_eq!(
-            parse_config("[font\nsize = ", &mut warnings),
-            Config::default()
-        );
+        assert_eq!(parse_config("[font\nsize = ", &mut warnings), Config::default());
         assert_eq!(warnings.len(), 1);
     }
 
     #[test]
     fn missing_file_is_not_a_problem() {
         let mut warnings = Vec::new();
-        let config = load_config(
-            Path::new("/nonexistent/beerminal/config.toml"),
-            &mut warnings,
-        );
+        let config = load_config(Path::new("/nonexistent/beerminal/config.toml"), &mut warnings);
         assert_eq!(config, Config::default());
         assert!(warnings.is_empty());
     }

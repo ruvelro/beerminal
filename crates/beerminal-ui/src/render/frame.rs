@@ -29,9 +29,7 @@ pub(crate) fn present_frame(
         Frame::Retry => return Ok(Presented::Retry),
     };
     let view = frame.texture.create_view(&TextureViewDescriptor::default());
-    let mut encoder = gpu
-        .device
-        .create_command_encoder(&CommandEncoderDescriptor { label: None });
+    let mut encoder = gpu.device.create_command_encoder(&CommandEncoderDescriptor { label: None });
     {
         let mut pass = encoder.begin_render_pass(&RenderPassDescriptor {
             label: None,

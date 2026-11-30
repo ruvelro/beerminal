@@ -10,18 +10,11 @@ use beerminal_core::theme::Palette;
 use beerminal_term::{PtySession, SessionOptions, ShellCommand};
 
 const SIZE: GridSize = GridSize { cols: 40, rows: 5 };
-const CELL: CellPixels = CellPixels {
-    width: 8.0,
-    height: 16.0,
-};
+const CELL: CellPixels = CellPixels { width: 8.0, height: 16.0 };
 const TIMEOUT: Duration = Duration::from_secs(5);
 
 fn options() -> SessionOptions {
-    SessionOptions {
-        scrollback_lines: 100,
-        palette: Palette::default_dark(),
-        integration: None,
-    }
+    SessionOptions { scrollback_lines: 100, palette: Palette::default_dark(), integration: None }
 }
 
 fn sh(script: &str) -> ShellCommand {
@@ -34,13 +27,7 @@ fn sh(script: &str) -> ShellCommand {
 }
 
 fn row_text(snapshot: &ScreenSnapshot, row: u16) -> String {
-    snapshot
-        .row(row)
-        .iter()
-        .map(|cell| cell.ch)
-        .collect::<String>()
-        .trim_end()
-        .to_owned()
+    snapshot.row(row).iter().map(|cell| cell.ch).collect::<String>().trim_end().to_owned()
 }
 
 fn wait_until(mut condition: impl FnMut() -> bool) -> bool {
@@ -73,23 +60,15 @@ fn output_reaches_the_snapshot_and_exit_is_reported() {
     });
 
     assert!(shown, "first row was {:?}", row_text(&snapshot, 0));
-    assert!(
-        wait_until(|| exited.load(Ordering::SeqCst)),
-        "exit was not reported"
-    );
+    assert!(wait_until(|| exited.load(Ordering::SeqCst)), "exit was not reported");
 }
 
 #[test]
 fn input_is_delivered_to_the_program() {
     let sink: EventSink = Arc::new(|_| {});
-    let session = PtySession::spawn(
-        sh("read line; echo \"got:$line\""),
-        SIZE,
-        CELL,
-        options(),
-        sink,
-    )
-    .unwrap();
+    let session =
+        PtySession::spawn(sh("read line; echo \"got:$line\""), SIZE, CELL, options(), sink)
+            .unwrap();
     session.write_input(b"cerveza\r".to_vec()).unwrap();
 
     let mut snapshot = ScreenSnapshot::new(SIZE);
@@ -142,23 +121,16 @@ fn background_color_queries_are_answered() {
     assert!(
         shown,
         "rows: {:?}",
-        (0..SIZE.rows)
-            .map(|row| row_text(&snapshot, row))
-            .collect::<Vec<_>>()
+        (0..SIZE.rows).map(|row| row_text(&snapshot, row)).collect::<Vec<_>>()
     );
 }
 
 #[test]
 fn selection_is_marked_and_copied() {
     let sink: EventSink = Arc::new(|_| {});
-    let session = PtySession::spawn(
-        sh("printf 'uno dos tres'; sleep 5"),
-        SIZE,
-        CELL,
-        options(),
-        sink,
-    )
-    .unwrap();
+    let session =
+        PtySession::spawn(sh("printf 'uno dos tres'; sleep 5"), SIZE, CELL, options(), sink)
+            .unwrap();
     let mut snapshot = ScreenSnapshot::new(SIZE);
     assert!(wait_until(|| {
         session.snapshot(&mut snapshot);
@@ -167,28 +139,17 @@ fn selection_is_marked_and_copied() {
     assert_eq!(session.selection_text(), None);
 
     // Double-click on "dos" selects the whole word.
-    session.begin_selection(
-        GridPoint { col: 5, row: 0 },
-        CellSide::Left,
-        SelectionKind::Word,
-    );
+    session.begin_selection(GridPoint { col: 5, row: 0 }, CellSide::Left, SelectionKind::Word);
     assert_eq!(session.selection_text().as_deref(), Some("dos"));
 
     // Dragging a character selection from "u" to the "d" of "dos".
-    session.begin_selection(
-        GridPoint { col: 0, row: 0 },
-        CellSide::Left,
-        SelectionKind::Cell,
-    );
+    session.begin_selection(GridPoint { col: 0, row: 0 }, CellSide::Left, SelectionKind::Cell);
     session.extend_selection(GridPoint { col: 4, row: 0 }, CellSide::Right);
     assert_eq!(session.selection_text().as_deref(), Some("uno d"));
 
     session.snapshot(&mut snapshot);
-    let selected: Vec<bool> = snapshot
-        .row(0)
-        .iter()
-        .map(|cell| cell.flags.contains(CellFlags::SELECTED))
-        .collect();
+    let selected: Vec<bool> =
+        snapshot.row(0).iter().map(|cell| cell.flags.contains(CellFlags::SELECTED)).collect();
     assert_eq!(&selected[..6], [true, true, true, true, true, false]);
 
     session.clear_selection();

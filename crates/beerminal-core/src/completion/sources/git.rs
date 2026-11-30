@@ -19,19 +19,11 @@ impl Source for GitRefs {
             return Vec::new();
         };
         let mut names = Vec::new();
-        for (directory, about) in [
-            ("heads", "rama"),
-            ("remotes", "rama remota"),
-            ("tags", "etiqueta"),
-        ] {
+        for (directory, about) in
+            [("heads", "rama"), ("remotes", "rama remota"), ("tags", "etiqueta")]
+        {
             let mut found = Vec::new();
-            collect_loose_refs(
-                env,
-                &git_dir.join("refs").join(directory),
-                "",
-                0,
-                &mut found,
-            );
+            collect_loose_refs(env, &git_dir.join("refs").join(directory), "", 0, &mut found);
             names.extend(found.into_iter().map(|name| (name, about)));
         }
         names.extend(packed_refs(env, &git_dir));
@@ -91,11 +83,7 @@ fn collect_loose_refs(
     if depth > MAX_DEPTH {
         return;
     }
-    for entry in env
-        .files
-        .list_dir(directory, MAX_REFS_PER_DIR)
-        .unwrap_or_default()
-    {
+    for entry in env.files.list_dir(directory, MAX_REFS_PER_DIR).unwrap_or_default() {
         let name = format!("{prefix}{}", entry.name);
         if entry.is_dir {
             collect_loose_refs(
@@ -122,10 +110,7 @@ fn packed_refs(env: &Environment<'_>, git_dir: &Path) -> Vec<(String, &'static s
         .filter_map(|name| {
             let (name, about) = None
                 .or_else(|| name.strip_prefix("refs/heads/").map(|n| (n, "rama")))
-                .or_else(|| {
-                    name.strip_prefix("refs/remotes/")
-                        .map(|n| (n, "rama remota"))
-                })
+                .or_else(|| name.strip_prefix("refs/remotes/").map(|n| (n, "rama remota")))
                 .or_else(|| name.strip_prefix("refs/tags/").map(|n| (n, "etiqueta")))?;
             Some((name.to_owned(), about))
         })
@@ -133,7 +118,5 @@ fn packed_refs(env: &Environment<'_>, git_dir: &Path) -> Vec<(String, &'static s
 }
 
 fn read_text(env: &Environment<'_>, path: &Path) -> Option<String> {
-    env.files
-        .read(path, MAX_FILE_BYTES)
-        .and_then(|bytes| String::from_utf8(bytes).ok())
+    env.files.read(path, MAX_FILE_BYTES).and_then(|bytes| String::from_utf8(bytes).ok())
 }

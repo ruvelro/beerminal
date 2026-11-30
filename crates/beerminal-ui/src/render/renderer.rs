@@ -45,11 +45,7 @@ impl TerminalRenderer {
     ) -> Result<Self, UiError> {
         let mut font_system = load_font_system(font_family);
         let fit = fit_font(&mut font_system, font_family, font_px)?;
-        let layout = Layout {
-            cell: fit.cell,
-            font_px: fit.font_px,
-            padding,
-        };
+        let layout = Layout { cell: fit.cell, font_px: fit.font_px, padding };
 
         let cache = Cache::new(&gpu.device);
         let viewport = Viewport::new(&gpu.device, &cache);
@@ -85,11 +81,7 @@ impl TerminalRenderer {
             self.font_family = font_family.to_owned();
         }
         let fit = fit_font(&mut self.font_system, font_family, font_px)?;
-        self.layout = Layout {
-            cell: fit.cell,
-            font_px: fit.font_px,
-            padding,
-        };
+        self.layout = Layout { cell: fit.cell, font_px: fit.font_px, padding };
         self.rect_anchor = anchor_buffer(&mut self.font_system, &self.layout);
         self.invalidate();
         Ok(())
@@ -112,15 +104,8 @@ impl TerminalRenderer {
         palette: &Palette,
     ) -> Result<(), UiError> {
         let (width, height) = gpu.size();
-        self.viewport
-            .update(&gpu.queue, Resolution { width, height });
-        self.rows.sync(
-            snapshot,
-            palette,
-            &mut self.font_system,
-            &self.font_family,
-            &self.layout,
-        );
+        self.viewport.update(&gpu.queue, Resolution { width, height });
+        self.rows.sync(snapshot, palette, &mut self.font_system, &self.font_family, &self.layout);
         self.sync_rects(snapshot, palette);
 
         let bounds = TextBounds {
@@ -180,32 +165,25 @@ impl TerminalRenderer {
     fn sync_rects(&mut self, snapshot: &ScreenSnapshot, palette: &Palette) {
         collect_rects(snapshot, palette, &self.layout, &mut self.rects);
         self.rect_glyphs.clear();
-        self.rect_glyphs
-            .extend(self.rects.iter().map(|rect| CustomGlyph {
-                id: 0,
-                left: rect.x,
-                top: rect.y,
-                width: rect.width,
-                height: rect.height,
-                color: Some(glyph_color(rect.color)),
-                snap_to_physical_pixel: true,
-                metadata: 0,
-            }));
+        self.rect_glyphs.extend(self.rects.iter().map(|rect| CustomGlyph {
+            id: 0,
+            left: rect.x,
+            top: rect.y,
+            width: rect.width,
+            height: rect.height,
+            color: Some(glyph_color(rect.color)),
+            snap_to_physical_pixel: true,
+            metadata: 0,
+        }));
     }
 }
 
 fn anchor_buffer(font_system: &mut FontSystem, layout: &Layout) -> Buffer {
-    Buffer::new(
-        font_system,
-        Metrics::new(layout.font_px, layout.cell.height),
-    )
+    Buffer::new(font_system, Metrics::new(layout.font_px, layout.cell.height))
 }
 
 /// Every custom glyph is a solid rectangle: a fully opaque coverage mask.
 fn rasterize_solid(request: RasterizeCustomGlyphRequest) -> Option<RasterizedCustomGlyph> {
     let pixels = usize::from(request.width) * usize::from(request.height);
-    Some(RasterizedCustomGlyph {
-        data: vec![u8::MAX; pixels],
-        content_type: ContentType::Mask,
-    })
+    Some(RasterizedCustomGlyph { data: vec![u8::MAX; pixels], content_type: ContentType::Mask })
 }

@@ -21,9 +21,7 @@ impl FileSystem for LocalFileSystem {
             return None;
         }
         let mut contents = Vec::new();
-        file.take(max_bytes.saturating_add(1))
-            .read_to_end(&mut contents)
-            .ok()?;
+        file.take(max_bytes.saturating_add(1)).read_to_end(&mut contents).ok()?;
         (contents.len() as u64 <= max_bytes).then_some(contents)
     }
 
@@ -58,16 +56,10 @@ mod tests {
         let fs = LocalFileSystem;
         let mut entries = fs.list_dir(&dir, 100).unwrap();
         entries.sort_by(|a, b| a.name.cmp(&b.name));
-        let listed: Vec<(&str, bool)> = entries
-            .iter()
-            .map(|entry| (entry.name.as_str(), entry.is_dir))
-            .collect();
+        let listed: Vec<(&str, bool)> =
+            entries.iter().map(|entry| (entry.name.as_str(), entry.is_dir)).collect();
         assert_eq!(listed, [("file.txt", false), ("link", true), ("sub", true)]);
-        assert_eq!(
-            fs.list_dir(&dir, 2).unwrap().len(),
-            2,
-            "the limit is respected"
-        );
+        assert_eq!(fs.list_dir(&dir, 2).unwrap().len(), 2, "the limit is respected");
         assert!(fs.list_dir(&dir.join("missing"), 10).is_none());
         std::fs::remove_dir_all(&dir).unwrap();
     }
@@ -80,11 +72,7 @@ mod tests {
         assert!(fs.exists(&path));
         assert_eq!(fs.read(&path, 5).as_deref(), Some(&b"12345"[..]));
         assert_eq!(fs.read(&path, 4), None, "larger than the limit");
-        assert_eq!(
-            fs.read(&std::env::temp_dir(), 100),
-            None,
-            "directories are not files"
-        );
+        assert_eq!(fs.read(&std::env::temp_dir(), 100), None, "directories are not files");
         std::fs::remove_file(&path).unwrap();
         assert!(!fs.exists(&path));
         assert_eq!(fs.read(&path, 5), None);

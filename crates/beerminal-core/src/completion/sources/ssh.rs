@@ -13,25 +13,15 @@ impl Source for Hosts {
             return Vec::new();
         };
         let read = |name: &str| {
-            let bytes = env
-                .files
-                .read(&home.join(".ssh").join(name), MAX_FILE_BYTES)?;
+            let bytes = env.files.read(&home.join(".ssh").join(name), MAX_FILE_BYTES)?;
             Some(String::from_utf8_lossy(&bytes).into_owned())
         };
-        let configured = read("config")
-            .map(|text| config_hosts(&text))
-            .unwrap_or_default();
-        let known = read("known_hosts")
-            .map(|text| known_hosts(&text))
-            .unwrap_or_default();
+        let configured = read("config").map(|text| config_hosts(&text)).unwrap_or_default();
+        let known = read("known_hosts").map(|text| known_hosts(&text)).unwrap_or_default();
         configured
             .into_iter()
             .map(|host| Candidate::described(host, CandidateKind::Host, "~/.ssh/config"))
-            .chain(
-                known
-                    .into_iter()
-                    .map(|host| Candidate::new(host, CandidateKind::Host)),
-            )
+            .chain(known.into_iter().map(|host| Candidate::new(host, CandidateKind::Host)))
             .collect()
     }
 }
@@ -58,9 +48,7 @@ fn known_hosts(file: &str) -> Vec<String> {
         .flat_map(|hosts| hosts.split(','))
         .map(|host| {
             // `[host]:port` is how non-standard ports are recorded.
-            host.strip_prefix('[')
-                .and_then(|rest| rest.split(']').next())
-                .unwrap_or(host)
+            host.strip_prefix('[').and_then(|rest| rest.split(']').next()).unwrap_or(host)
         })
         .filter(|host| !host.is_empty() && !host.starts_with('|'))
         .map(str::to_owned)

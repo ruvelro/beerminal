@@ -4,7 +4,7 @@ use beerminal_core::config::Config;
 use winit::window::Theme as WindowTheme;
 
 use super::messages::settings_warning;
-use super::paste::Notice;
+use super::notice::Notice;
 use super::running::{appearance_of, Running};
 use crate::error::UiError;
 
@@ -44,8 +44,7 @@ impl Running {
 
     fn reload_settings(&mut self) -> Result<(), UiError> {
         self.settings = self.settings_source.load();
-        self.prompt
-            .set_redaction(self.settings.config.redact_history);
+        self.prompt.set_redaction(self.settings.config.redact_history);
         self.notice = settings_warning(&self.settings.warnings).map(Notice::info);
         self.apply_palette();
         self.apply_font()

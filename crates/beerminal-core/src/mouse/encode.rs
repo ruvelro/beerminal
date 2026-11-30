@@ -21,11 +21,7 @@ pub fn encode_mouse(
     let code = button_code(action) + modifier_bits(modifiers);
     let (column, row) = (point.col + 1, point.row + 1);
     if modes.sgr_mouse {
-        let suffix = if matches!(action, MouseAction::Release(_)) {
-            'm'
-        } else {
-            'M'
-        };
+        let suffix = if matches!(action, MouseAction::Release(_)) { 'm' } else { 'M' };
         return Some(format!("\x1b[<{code};{column};{row}{suffix}").into_bytes());
     }
     encode_legacy(action, code, column, row)
@@ -86,14 +82,7 @@ fn encode_legacy(action: MouseAction, code: u16, column: u16, row: u16) -> Optio
         _ => code,
     };
     let byte = |value: u16| u8::try_from(value + 32).ok();
-    Some(vec![
-        0x1b,
-        b'[',
-        b'M',
-        byte(code)?,
-        byte(column)?,
-        byte(row)?,
-    ])
+    Some(vec![0x1b, b'[', b'M', byte(code)?, byte(column)?, byte(row)?])
 }
 
 #[cfg(test)]
@@ -103,11 +92,7 @@ mod tests {
     const POINT: GridPoint = GridPoint { col: 9, row: 4 };
 
     fn modes(mouse: MouseTracking, sgr_mouse: bool) -> TerminalModes {
-        TerminalModes {
-            mouse,
-            sgr_mouse,
-            ..TerminalModes::default()
-        }
+        TerminalModes { mouse, sgr_mouse, ..TerminalModes::default() }
     }
 
     fn encode(action: MouseAction, modes: TerminalModes) -> Option<Vec<u8>> {
@@ -118,10 +103,7 @@ mod tests {
     fn nothing_is_sent_unless_requested() {
         let press = MouseAction::Press(MouseButton::Left);
         assert_eq!(encode(press, modes(MouseTracking::Off, true)), None);
-        assert_eq!(
-            encode(MouseAction::Move, modes(MouseTracking::Drag, true)),
-            None
-        );
+        assert_eq!(encode(MouseAction::Move, modes(MouseTracking::Drag, true)), None);
         let drag = MouseAction::Drag(MouseButton::Left);
         assert_eq!(encode(drag, modes(MouseTracking::Click, true)), None);
     }
@@ -133,18 +115,12 @@ mod tests {
         assert_eq!(press, Some(b"\x1b[<0;10;5M".to_vec()));
         let release = encode(MouseAction::Release(MouseButton::Right), sgr);
         assert_eq!(release, Some(b"\x1b[<2;10;5m".to_vec()));
-        assert_eq!(
-            encode(MouseAction::WheelDown, sgr),
-            Some(b"\x1b[<65;10;5M".to_vec())
-        );
+        assert_eq!(encode(MouseAction::WheelDown, sgr), Some(b"\x1b[<65;10;5M".to_vec()));
     }
 
     #[test]
     fn modifiers_and_drag_add_their_bits() {
-        let control = Modifiers {
-            control: true,
-            ..Modifiers::NONE
-        };
+        let control = Modifiers { control: true, ..Modifiers::NONE };
         let report = encode_mouse(
             MouseAction::Drag(MouseButton::Left),
             POINT,
@@ -177,18 +153,12 @@ mod tests {
 
     #[test]
     fn wheel_becomes_arrows_only_in_the_alternate_screen() {
-        let pager = TerminalModes {
-            alternate_screen: true,
-            alternate_scroll: true,
-            ..Default::default()
-        };
+        let pager =
+            TerminalModes { alternate_screen: true, alternate_scroll: true, ..Default::default() };
         assert_eq!(wheel_as_arrows(2, pager), Some(b"\x1b[A\x1b[A".to_vec()));
         assert_eq!(wheel_as_arrows(-1, pager), Some(b"\x1b[B".to_vec()));
         assert_eq!(wheel_as_arrows(1, TerminalModes::default()), None);
-        let with_mouse = TerminalModes {
-            mouse: MouseTracking::Click,
-            ..pager
-        };
+        let with_mouse = TerminalModes { mouse: MouseTracking::Click, ..pager };
         assert_eq!(wheel_as_arrows(1, with_mouse), None);
     }
 }

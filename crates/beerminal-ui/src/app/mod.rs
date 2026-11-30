@@ -4,8 +4,10 @@ mod keyboard;
 mod lookup;
 mod messages;
 mod mouse;
+mod notice;
 mod paste;
 mod prompt;
+mod prompt_complete;
 #[cfg(test)]
 mod prompt_tests;
 mod prompt_window;
@@ -39,9 +41,7 @@ pub fn run(services: Services) -> Result<(), UiError> {
         running: None,
         failure: None,
     };
-    event_loop
-        .run_app(&mut app)
-        .map_err(|error| UiError::EventLoop(error.to_string()))?;
+    event_loop.run_app(&mut app).map_err(|error| UiError::EventLoop(error.to_string()))?;
     app.failure.map_or(Ok(()), Err)
 }
 
@@ -78,15 +78,15 @@ impl ApplicationHandler<SessionEvent> for App {
             SessionEvent::ContentChanged => running.request_redraw(),
             SessionEvent::TitleChanged(title) => {
                 let title = sanitize_title(&title);
-                running.set_title(if title.is_empty() {
-                    WINDOW_TITLE
-                } else {
-                    &title
-                });
+                running.set_title(if title.is_empty() { WINDOW_TITLE } else { &title });
             }
             SessionEvent::Exited => event_loop.exit(),
             SessionEvent::Bell => {}
-            SessionEvent::Shell(event) => running.shell_event(*event),
+            SessionEvent::Shell(event) => {
+                if let Err(error) = running.shell_event(*event) {
+                    self.fail(event_loop, error);
+                }
+            }
         }
     }
 

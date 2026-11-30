@@ -92,15 +92,9 @@ mod tests {
         let palette = Palette::default_dark();
         assert_eq!(palette.resolve(Color::Indexed(16)), Rgb::new(0, 0, 0));
         assert_eq!(palette.resolve(Color::Indexed(196)), Rgb::new(255, 0, 0));
-        assert_eq!(
-            palette.resolve(Color::Indexed(231)),
-            Rgb::new(255, 255, 255)
-        );
+        assert_eq!(palette.resolve(Color::Indexed(231)), Rgb::new(255, 255, 255));
         assert_eq!(palette.resolve(Color::Indexed(232)), Rgb::new(8, 8, 8));
-        assert_eq!(
-            palette.resolve(Color::Indexed(255)),
-            Rgb::new(238, 238, 238)
-        );
+        assert_eq!(palette.resolve(Color::Indexed(255)), Rgb::new(238, 238, 238));
     }
 
     #[test]

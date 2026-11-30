@@ -6,7 +6,7 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use beerminal_core::completion::{complete, CompletionMenu, Environment, MenuAction, MenuOutcome};
+use beerminal_core::completion::CompletionMenu;
 use beerminal_core::highlight::highlight;
 use beerminal_core::history::{
     entries_to_import, format_result, parse_zsh_history, search_action, HistorySearch,
@@ -20,14 +20,14 @@ use beerminal_core::paste::encode_paste;
 use beerminal_core::ports::{
     FileSystem, HistoryError, ScrollRequest, SessionError, TerminalSession,
 };
+use beerminal_core::remote::RemoteFiles;
 use beerminal_core::screen::{overlay_panel, PanelLine, ScreenSnapshot, TerminalModes};
-use beerminal_core::shell::{ShellContext, ShellEvent};
+use beerminal_core::shell::{ShellContext, ShellEvent, ShellScope};
 
 use super::lookup::ShellLookup;
-use super::messages::{MENU_HINT, MENU_TITLE, SEARCH_HINT, SEARCH_TITLE};
+use super::messages::{SEARCH_HINT, SEARCH_TITLE};
+use super::prompt_complete::{is_plain_tab, menu_lines};
 
-/// How many candidates the completion menu shows at a time.
-const MENU_ROWS: usize = 8;
 /// Largest shell history file that will be imported.
 const MAX_IMPORT_BYTES: u64 = 32 * 1024 * 1024;
 /// How many of its newest commands are imported.
@@ -43,11 +43,18 @@ pub(crate) enum InputMode {
 
 /// State of the line being edited at a prompt.
 pub(crate) struct Editing {
-    editor: LineEditor,
-    search: Option<HistorySearch>,
+    pub(super) editor: LineEditor,
+    pub(super) search: Option<HistorySearch>,
     /// The open completion menu, if any.
-    menu: Option<CompletionMenu>,
-    cwd: Option<String>,
+    pub(super) menu: Option<CompletionMenu>,
+    pub(super) cwd: Option<String>,
+    /// For a shell on another machine: what is known of that machine's
+    /// files. Its paths are never looked up on this one.
+    pub(super) remote: Option<RemoteFiles>,
+    /// The shell's home directory, when it is not this machine's.
+    pub(super) remote_home: Option<PathBuf>,
+    /// Tab was pressed and the answer depends on queries still in flight.
+    pub(super) completion_pending: bool,
     checked_paths: RefCell<HashMap<String, bool>>,
 }
 
@@ -65,14 +72,16 @@ pub(crate) enum KeyResult {
 /// The prompt's behaviour, independent of any window: it turns shell events
 /// and key presses into edits, history updates and input for the shell.
 pub(crate) struct PromptController {
-    input: InputMode,
+    pub(super) input: InputMode,
     history: HistoryService,
-    files: Box<dyn FileSystem>,
-    home: Option<PathBuf>,
+    pub(super) files: Box<dyn FileSystem>,
+    pub(super) home: Option<PathBuf>,
     /// Names the shell accepts as commands, for highlighting.
-    command_names: HashSet<String>,
+    pub(super) command_names: HashSet<String>,
     /// Names of the shell's variables, for completion.
-    variables: Vec<String>,
+    pub(super) variables: Vec<String>,
+    /// File queries waiting to be typed to the remote shell.
+    pub(super) outbox: Vec<Vec<u8>>,
     /// A storage failure not yet shown to the user.
     problem: Option<HistoryError>,
 }
@@ -90,6 +99,7 @@ impl PromptController {
             home,
             command_names: HashSet::new(),
             variables: Vec::new(),
+            outbox: Vec::new(),
             problem: None,
         }
     }
@@ -127,10 +137,10 @@ impl PromptController {
                 let stored = self.history.command_finished(&block);
                 self.note(stored);
             }
-            ShellEvent::NamesChanged {
-                commands,
-                variables,
-            } => {
+            ShellEvent::QueryAnswered { id, data } => self.query_answered(id, data),
+            // Deciding about remote shells needs the user; the window handles it.
+            ShellEvent::RemoteRequested { .. } => {}
+            ShellEvent::NamesChanged { commands, variables } => {
                 self.command_names = commands.into_iter().collect();
                 self.variables = variables;
             }
@@ -166,6 +176,7 @@ impl PromptController {
             // A full-screen program is running; it owns the keyboard.
             return Ok(KeyResult::NotEditing);
         }
+        editing.completion_pending = false;
         if self.menu_key(&mut editing, press) {
             self.input = InputMode::Editing(editing);
             return Ok(KeyResult::Edited);
@@ -195,9 +206,9 @@ impl PromptController {
         let buffer = editing.editor.buffer();
         let lookup = ShellLookup {
             names: &self.command_names,
-            files: self.files.as_ref(),
+            files: self.files_for(editing),
             cwd: editing.cwd.as_deref(),
-            home: self.home.as_deref(),
+            home: self.home_for(editing),
             checked_paths: &editing.checked_paths,
         };
         let tokens = highlight(buffer.text(), &lookup);
@@ -222,12 +233,25 @@ impl PromptController {
                 })
                 .collect();
             let title = format!("{SEARCH_TITLE} {}▏   {SEARCH_HINT}", search.query());
-            lines.push(PanelLine {
-                text: title,
-                selected: false,
-                muted: true,
-            });
+            lines.push(PanelLine { text: title, selected: false, muted: true });
             overlay_panel(snapshot, &lines);
+        }
+    }
+
+    /// The file system to consult for the shell being edited: this machine's
+    /// for a local shell, the answers of the remote shell otherwise.
+    pub(super) fn files_for<'a>(&'a self, editing: &'a Editing) -> &'a dyn FileSystem {
+        match &editing.remote {
+            Some(remote) => remote,
+            None => self.files.as_ref(),
+        }
+    }
+
+    /// The home directory of the shell being edited.
+    pub(super) fn home_for<'a>(&'a self, editing: &'a Editing) -> Option<&'a Path> {
+        match &editing.remote {
+            Some(_) => editing.remote_home.as_deref(),
+            None => self.home.as_deref(),
         }
     }
 
@@ -236,18 +260,23 @@ impl PromptController {
             let loaded = self.load_history(&host, context);
             self.note(loaded);
         }
+        let remote = context.scope == ShellScope::Remote;
         self.input = InputMode::Editing(Box::new(Editing {
             editor: LineEditor::default(),
             search: None,
             menu: None,
             cwd: context.cwd.clone(),
+            remote: remote.then(RemoteFiles::default),
+            remote_home: context.home.as_deref().filter(|_| remote).map(PathBuf::from),
+            completion_pending: false,
             checked_paths: RefCell::new(HashMap::new()),
         }));
     }
 
     /// Switches to `host`'s history, importing the shell's own the first time.
     fn load_history(&mut self, host: &HostKey, context: &ShellContext) -> Result<(), HistoryError> {
-        if self.history.needs_import(host)? {
+        // Only this machine's shell has a history file that can be read here.
+        if !host.remote && self.history.needs_import(host)? {
             let bytes = context
                 .history_file
                 .as_deref()
@@ -296,59 +325,6 @@ impl PromptController {
         Ok(true)
     }
 
-    /// Completes the word under the cursor. Returns `false` if there is
-    /// nothing to offer, so the key can be handed to the shell's own completion.
-    fn complete(&self, editing: &mut Editing) -> bool {
-        let buffer = editing.editor.buffer();
-        let env = Environment {
-            cwd: editing.cwd.as_deref(),
-            home: self.home.as_deref(),
-            files: self.files.as_ref(),
-            commands: &self.command_names,
-            variables: &self.variables,
-        };
-        let Some(completion) = complete(buffer.text(), buffer.cursor(), &env) else {
-            return false;
-        };
-        let range = completion.range.clone();
-        let original = buffer.text()[range.clone()].to_owned();
-        if let [only] = completion.candidates.as_slice() {
-            let text = completion.replacement(only, true);
-            editing.editor.replace(range, &text);
-            return true;
-        }
-        // Several candidates: write what they share and let the user choose.
-        let current = completion
-            .shared_replacement()
-            .unwrap_or_else(|| original.clone());
-        if current != original {
-            editing.editor.replace(range, &current);
-        }
-        editing.menu = Some(CompletionMenu::new(completion, &original, &current));
-        true
-    }
-
-    /// Lets the completion menu handle a key. Returns `false` when the menu
-    /// is not open or the key is not for it; in that case the menu is closed
-    /// and the key continues to the editor.
-    fn menu_key(&self, editing: &mut Editing, press: &KeyPress) -> bool {
-        let Some(menu) = &mut editing.menu else {
-            return false;
-        };
-        let Some(action) = menu_action(press) else {
-            editing.menu = None;
-            return false;
-        };
-        match menu.apply(action) {
-            MenuOutcome::Preview(edit) => editing.editor.replace(edit.range, &edit.text),
-            MenuOutcome::Close(edit) => {
-                editing.editor.replace(edit.range, &edit.text);
-                editing.menu = None;
-            }
-        }
-        true
-    }
-
     fn search_key(&mut self, editing: &mut Editing, press: &KeyPress) {
         let (Some(search), Some(action)) = (&mut editing.search, search_action(press)) else {
             return;
@@ -377,55 +353,6 @@ impl PromptController {
     }
 }
 
-fn is_plain_tab(press: &KeyPress) -> bool {
-    press.key == Key::Named(NamedKey::Tab) && press.modifiers == Modifiers::NONE
-}
-
-/// What a key means while the completion menu is open.
-fn menu_action(press: &KeyPress) -> Option<MenuAction> {
-    let modifiers = press.modifiers;
-    if modifiers.control || modifiers.alt || modifiers.command {
-        return None;
-    }
-    match press.key {
-        Key::Named(NamedKey::Tab) if modifiers.shift => Some(MenuAction::Previous),
-        Key::Named(NamedKey::Tab | NamedKey::Down) => Some(MenuAction::Next),
-        Key::Named(NamedKey::Up) => Some(MenuAction::Previous),
-        Key::Named(NamedKey::Enter) => Some(MenuAction::Accept),
-        Key::Named(NamedKey::Escape) => Some(MenuAction::Cancel),
-        _ => None,
-    }
-}
-
-/// The lines of the completion panel: a window of candidates and a footer.
-fn menu_lines(menu: &CompletionMenu) -> Vec<PanelLine> {
-    let (first, shown) = menu.visible(MENU_ROWS);
-    let width = shown
-        .iter()
-        .map(|candidate| candidate.text.chars().count())
-        .max()
-        .unwrap_or(0);
-    let mut lines: Vec<PanelLine> = shown
-        .iter()
-        .enumerate()
-        .map(|(offset, candidate)| {
-            let about = candidate.description.as_deref().unwrap_or_default();
-            PanelLine {
-                text: format!("{:<width$}  {about}", candidate.text),
-                selected: menu.selected() == Some(first + offset),
-                muted: false,
-            }
-        })
-        .collect();
-    let footer = format!("{} {MENU_TITLE}   {MENU_HINT}", menu.candidates().len());
-    lines.push(PanelLine {
-        text: footer,
-        selected: false,
-        muted: true,
-    });
-    lines
-}
-
 /// Sends input to the shell and returns the view to the live screen.
 pub(crate) fn send_to_shell(
     session: &dyn TerminalSession,
@@ -441,11 +368,8 @@ pub(crate) fn send_to_shell(
 
 /// The bytes that run `text`: the shell receives it as a paste followed by Enter.
 fn submission(text: &str, modes: TerminalModes) -> Vec<u8> {
-    let mut bytes = if text.is_empty() {
-        Vec::new()
-    } else {
-        encode_paste(text, modes.bracketed_paste)
-    };
+    let mut bytes =
+        if text.is_empty() { Vec::new() } else { encode_paste(text, modes.bracketed_paste) };
     bytes.push(b'\r');
     bytes
 }
@@ -468,11 +392,8 @@ fn hand_over(
     if !buffer.is_empty() {
         bytes.extend(encode_paste(buffer.text(), modes.bracketed_paste));
         // Put the shell's cursor where ours was.
-        let left = KeyPress {
-            key: Key::Named(NamedKey::Left),
-            modifiers: Modifiers::NONE,
-            text: None,
-        };
+        let left =
+            KeyPress { key: Key::Named(NamedKey::Left), modifiers: Modifiers::NONE, text: None };
         let behind = buffer.text()[buffer.cursor()..].chars().count();
         if let Some(left_bytes) = encode_key(&left, modes) {
             bytes.extend(left_bytes.repeat(behind));
@@ -494,7 +415,5 @@ fn shell_key_byte(key: ShellKey) -> u8 {
 fn unix_now() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map_or(0, |elapsed| {
-            i64::try_from(elapsed.as_secs()).unwrap_or(i64::MAX)
-        })
+        .map_or(0, |elapsed| i64::try_from(elapsed.as_secs()).unwrap_or(i64::MAX))
 }

@@ -24,15 +24,9 @@ impl ShellCommand {
     /// parameters so that this module does not read the process environment.
     #[must_use]
     pub fn login(shell: Option<String>, home: Option<PathBuf>) -> Self {
-        let program = shell
-            .filter(|path| path.starts_with('/'))
-            .unwrap_or_else(|| FALLBACK_SHELL.to_owned());
-        Self {
-            program,
-            args: vec!["-l".to_owned()],
-            working_directory: home,
-            env: Vec::new(),
-        }
+        let program =
+            shell.filter(|path| path.starts_with('/')).unwrap_or_else(|| FALLBACK_SHELL.to_owned());
+        Self { program, args: vec!["-l".to_owned()], working_directory: home, env: Vec::new() }
     }
 
     pub(crate) fn into_pty_options(self) -> Options {
@@ -72,14 +66,8 @@ mod tests {
     #[test]
     fn falls_back_when_shell_is_missing_or_relative() {
         assert_eq!(ShellCommand::login(None, None).program, FALLBACK_SHELL);
-        assert_eq!(
-            ShellCommand::login(Some("zsh".to_owned()), None).program,
-            FALLBACK_SHELL
-        );
-        assert_eq!(
-            ShellCommand::login(Some(String::new()), None).program,
-            FALLBACK_SHELL
-        );
+        assert_eq!(ShellCommand::login(Some("zsh".to_owned()), None).program, FALLBACK_SHELL);
+        assert_eq!(ShellCommand::login(Some(String::new()), None).program, FALLBACK_SHELL);
     }
 
     #[test]

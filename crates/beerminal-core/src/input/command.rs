@@ -114,83 +114,42 @@ mod tests {
     use super::*;
     use crate::keys::Modifiers;
 
-    const CONTROL: Modifiers = Modifiers {
-        control: true,
-        ..Modifiers::NONE
-    };
-    const ALT: Modifiers = Modifiers {
-        alt: true,
-        ..Modifiers::NONE
-    };
-    const COMMAND: Modifiers = Modifiers {
-        command: true,
-        ..Modifiers::NONE
-    };
-    const SHIFT: Modifiers = Modifiers {
-        shift: true,
-        ..Modifiers::NONE
-    };
+    const CONTROL: Modifiers = Modifiers { control: true, ..Modifiers::NONE };
+    const ALT: Modifiers = Modifiers { alt: true, ..Modifiers::NONE };
+    const COMMAND: Modifiers = Modifiers { command: true, ..Modifiers::NONE };
+    const SHIFT: Modifiers = Modifiers { shift: true, ..Modifiers::NONE };
 
     fn named(key: NamedKey, modifiers: Modifiers) -> Option<EditorCommand> {
-        editor_command(&KeyPress {
-            key: Key::Named(key),
-            modifiers,
-            text: None,
-        })
+        editor_command(&KeyPress { key: Key::Named(key), modifiers, text: None })
     }
 
     fn typed(ch: char, modifiers: Modifiers, text: &str) -> Option<EditorCommand> {
-        editor_command(&KeyPress {
-            key: Key::Char(ch),
-            modifiers,
-            text: Some(text.to_owned()),
-        })
+        editor_command(&KeyPress { key: Key::Char(ch), modifiers, text: Some(text.to_owned()) })
     }
 
     #[test]
     fn text_including_option_composed_characters_is_inserted() {
-        assert_eq!(
-            typed('a', Modifiers::NONE, "a"),
-            Some(EditorCommand::Insert("a".to_owned()))
-        );
-        assert_eq!(
-            typed('2', ALT, "@"),
-            Some(EditorCommand::Insert("@".to_owned()))
-        );
+        assert_eq!(typed('a', Modifiers::NONE, "a"), Some(EditorCommand::Insert("a".to_owned())));
+        assert_eq!(typed('2', ALT, "@"), Some(EditorCommand::Insert("@".to_owned())));
         assert_eq!(typed('a', Modifiers::NONE, ""), None);
     }
 
     #[test]
     fn enter_variants() {
-        assert_eq!(
-            named(NamedKey::Enter, Modifiers::NONE),
-            Some(EditorCommand::Submit)
-        );
+        assert_eq!(named(NamedKey::Enter, Modifiers::NONE), Some(EditorCommand::Submit));
         assert_eq!(named(NamedKey::Enter, SHIFT), Some(EditorCommand::Newline));
     }
 
     #[test]
     fn mac_and_readline_shortcuts() {
         assert_eq!(named(NamedKey::Left, ALT), Some(EditorCommand::WordLeft));
-        assert_eq!(
-            named(NamedKey::Right, COMMAND),
-            Some(EditorCommand::LineEnd)
-        );
-        assert_eq!(
-            named(NamedKey::Backspace, ALT),
-            Some(EditorCommand::DeleteWordBack)
-        );
-        assert_eq!(
-            named(NamedKey::Backspace, COMMAND),
-            Some(EditorCommand::RemoveEntryOrKill)
-        );
+        assert_eq!(named(NamedKey::Right, COMMAND), Some(EditorCommand::LineEnd));
+        assert_eq!(named(NamedKey::Backspace, ALT), Some(EditorCommand::DeleteWordBack));
+        assert_eq!(named(NamedKey::Backspace, COMMAND), Some(EditorCommand::RemoveEntryOrKill));
         assert_eq!(typed('a', CONTROL, ""), Some(EditorCommand::LineStart));
         assert_eq!(typed('R', CONTROL, ""), Some(EditorCommand::Search));
         assert_eq!(typed('z', COMMAND, "z"), Some(EditorCommand::Undo));
-        let redo = Modifiers {
-            shift: true,
-            ..COMMAND
-        };
+        let redo = Modifiers { shift: true, ..COMMAND };
         assert_eq!(typed('Z', redo, "Z"), Some(EditorCommand::Redo));
     }
 

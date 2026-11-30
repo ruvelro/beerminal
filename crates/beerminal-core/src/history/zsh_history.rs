@@ -67,10 +67,7 @@ mod tests {
     #[test]
     fn plain_format() {
         let entries = parse_zsh_history(b"ls -la\ngit status\n\n");
-        assert_eq!(
-            entries,
-            [("ls -la".to_owned(), 0), ("git status".to_owned(), 0)]
-        );
+        assert_eq!(entries, [("ls -la".to_owned(), 0), ("git status".to_owned(), 0)]);
     }
 
     #[test]
@@ -78,10 +75,7 @@ mod tests {
         let entries = parse_zsh_history(b": 1700000000:0;make test\n: 1700000050:12;echo a;b\n");
         assert_eq!(
             entries,
-            [
-                ("make test".to_owned(), 1_700_000_000),
-                ("echo a;b".to_owned(), 1_700_000_050)
-            ]
+            [("make test".to_owned(), 1_700_000_000), ("echo a;b".to_owned(), 1_700_000_050)]
         );
     }
 

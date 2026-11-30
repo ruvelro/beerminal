@@ -37,14 +37,9 @@ fn find_token(text: &str) -> Option<(usize, usize)> {
         .iter()
         .filter_map(|(prefix, min_len)| {
             text.match_indices(prefix).find_map(|(start, _)| {
-                let at_boundary = text[..start]
-                    .chars()
-                    .next_back()
-                    .is_none_or(|ch| !is_token_char(ch));
-                let len = text[start..]
-                    .chars()
-                    .take_while(|ch| is_token_char(*ch))
-                    .count();
+                let at_boundary =
+                    text[..start].chars().next_back().is_none_or(|ch| !is_token_char(ch));
+                let len = text[start..].chars().take_while(|ch| is_token_char(*ch)).count();
                 (at_boundary && len >= *min_len).then_some((start, start + len))
             })
         })
@@ -67,12 +62,7 @@ mod tests {
 
     #[test]
     fn short_or_embedded_lookalikes_are_not() {
-        for word in [
-            "sk-short",
-            "risk-assessment-of-the-new-design-plan",
-            "AKIA",
-            "task-list",
-        ] {
+        for word in ["sk-short", "risk-assessment-of-the-new-design-plan", "AKIA", "task-list"] {
             assert_eq!(mask_known_tokens(word, "*"), word);
         }
     }

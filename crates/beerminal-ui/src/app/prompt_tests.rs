@@ -27,14 +27,8 @@ const SIZE: GridSize = GridSize { cols: 60, rows: 12 };
 const TIMEOUT: Duration = Duration::from_secs(10);
 const ZSH: &str = "/bin/zsh";
 const PROMPT: &str = "listo> ";
-const CONTROL: Modifiers = Modifiers {
-    control: true,
-    ..Modifiers::NONE
-};
-const COMMAND: Modifiers = Modifiers {
-    command: true,
-    ..Modifiers::NONE
-};
+const CONTROL: Modifiers = Modifiers { control: true, ..Modifiers::NONE };
+const COMMAND: Modifiers = Modifiers { command: true, ..Modifiers::NONE };
 
 /// A zsh in a private home directory, driven through the prompt controller.
 struct Harness {
@@ -61,11 +55,7 @@ impl Harness {
         for (name, contents) in integration_files() {
             fs::write(home.join("integration").join(name), contents).unwrap();
         }
-        fs::write(
-            home.join(".zshrc"),
-            format!("PS1='{PROMPT}'\n{extra_zshrc}\n"),
-        )
-        .unwrap();
+        fs::write(home.join(".zshrc"), format!("PS1='{PROMPT}'\n{extra_zshrc}\n")).unwrap();
         prepare(&home);
 
         let (sender, events) = channel();
@@ -78,7 +68,15 @@ impl Harness {
             program: ZSH.to_owned(),
             args: vec!["-i".to_owned()],
             working_directory: Some(home.clone()),
-            env: vec![("HOME".to_owned(), home.to_string_lossy().into_owned())],
+            env: vec![
+                ("HOME".to_owned(), home.to_string_lossy().into_owned()),
+                // Used only by the test that connects to a stand-in server.
+                (
+                    "FAKE_REMOTE_HOME".to_owned(),
+                    home.join("servidor").to_string_lossy().into_owned(),
+                ),
+                ("FAKE_REMOTE_SHELL".to_owned(), "/bin/bash".to_owned()),
+            ],
         };
         let options = SessionOptions {
             scrollback_lines: 500,
@@ -88,21 +86,13 @@ impl Harness {
                 user_zdotdir: None,
             }),
         };
-        let cell = CellPixels {
-            width: 8.0,
-            height: 16.0,
-        };
+        let cell = CellPixels { width: 8.0, height: 16.0 };
         let session = PtySession::spawn(command, SIZE, cell, options, sink).unwrap();
         let store = SqliteHistory::open(&home.join("history.db"), 1000).unwrap();
         let history = HistoryService::new(Box::new(store), true);
         let prompt = PromptController::new(history, Box::new(LocalFileSystem), Some(home.clone()));
 
-        let mut harness = Self {
-            home,
-            session,
-            events,
-            prompt,
-        };
+        let mut harness = Self { home, session, events, prompt };
         harness.wait_for_prompt();
         Some(harness)
     }
@@ -117,6 +107,10 @@ impl Harness {
                 .recv_timeout(remaining)
                 .unwrap_or_else(|_| panic!("no prompt; screen:\n{}", self.screen()));
             let ready = matches!(event, ShellEvent::PromptReady(_));
+            if matches!(event, ShellEvent::RemoteRequested { .. }) {
+                // The window would ask the user; these tests always accept.
+                self.session.answer_remote(true).unwrap();
+            }
             self.prompt.shell_event(event, true);
             if ready {
                 return;
@@ -146,18 +140,24 @@ impl Harness {
     }
 
     fn press(&mut self, key: Key, modifiers: Modifiers, text: Option<&str>) -> KeyResult {
-        let press = KeyPress {
-            key,
-            modifiers,
-            text: text.map(str::to_owned),
-        };
+        let press = KeyPress { key, modifiers, text: text.map(str::to_owned) };
         let modes = self.snapshot(false).modes;
         let result = self.prompt.key(&press, &self.session, modes).unwrap();
-        assert!(
-            self.prompt.take_problem().is_none(),
-            "history storage failed"
-        );
+        self.prompt.send_queries(&self.session).unwrap();
+        assert!(self.prompt.take_problem().is_none(), "history storage failed");
         result
+    }
+
+    /// Lets queries to a remote shell and their answers go back and forth
+    /// until nothing more happens, as the window does while it is idle.
+    fn settle(&mut self) {
+        loop {
+            // Drawing is what notices which remote files are needed.
+            let _ = self.snapshot(true);
+            self.prompt.send_queries(&self.session).unwrap();
+            let Ok(event) = self.events.recv_timeout(Duration::from_millis(400)) else { return };
+            self.prompt.shell_event(event, true);
+        }
     }
 
     fn named(&mut self, key: NamedKey, modifiers: Modifiers) -> KeyResult {
@@ -178,10 +178,7 @@ impl Harness {
     }
 
     fn enter(&mut self) {
-        assert_eq!(
-            self.named(NamedKey::Enter, Modifiers::NONE),
-            KeyResult::SentToShell
-        );
+        assert_eq!(self.named(NamedKey::Enter, Modifiers::NONE), KeyResult::SentToShell);
         self.wait_for_prompt();
     }
 
@@ -191,12 +188,7 @@ impl Harness {
         let block = self.session.last_block();
         let context = block.map(|block| block.context).expect("a command has run");
         let host = HostKey::from_context(&context).unwrap();
-        store
-            .recent(&host, 100)
-            .unwrap()
-            .into_iter()
-            .map(|entry| entry.command)
-            .collect()
+        store.recent(&host, 100).unwrap().into_iter().map(|entry| entry.command).collect()
     }
 }
 
@@ -208,13 +200,7 @@ impl Drop for Harness {
 
 fn rows_of(snapshot: &ScreenSnapshot) -> Vec<String> {
     (0..snapshot.size().rows)
-        .map(|row| {
-            snapshot
-                .row(row)
-                .iter()
-                .map(|cell| cell.ch)
-                .collect::<String>()
-        })
+        .map(|row| snapshot.row(row).iter().map(|cell| cell.ch).collect::<String>())
         .map(|row| row.trim_end().to_owned())
         .collect()
 }
@@ -234,28 +220,14 @@ fn typing_is_edited_here_and_enter_runs_it_in_the_shell() {
     };
     harness.type_text("echo hola");
     assert_eq!(harness.cursor_row(true), "listo> echo hola");
-    assert_eq!(
-        harness.cursor_row(false),
-        "listo>",
-        "the shell has not received the text yet"
-    );
+    assert_eq!(harness.cursor_row(false), "listo>", "the shell has not received the text yet");
 
     harness.enter();
     let screen = harness.screen();
-    assert!(
-        screen.contains("listo> echo hola\nhola\nlisto>"),
-        "{screen}"
-    );
+    assert!(screen.contains("listo> echo hola\nhola\nlisto>"), "{screen}");
     let block = harness.session.last_block().unwrap();
-    assert_eq!(
-        (block.command.as_str(), block.exit_code),
-        ("echo hola", Some(0))
-    );
-    assert_eq!(
-        harness.prompt.line(),
-        Some(""),
-        "a fresh line at the new prompt"
-    );
+    assert_eq!((block.command.as_str(), block.exit_code), ("echo hola", Some(0)));
+    assert_eq!(harness.prompt.line(), Some(""), "a fresh line at the new prompt");
 }
 
 #[test]
@@ -264,37 +236,18 @@ fn commands_are_highlighted_as_known_or_unknown() {
         return;
     };
     harness.type_text("saluda --fuerte \"a b\"");
-    assert_eq!(
-        color_after_prompt(&harness, 0),
-        Color::Indexed(2),
-        "an alias is a command"
-    );
+    assert_eq!(color_after_prompt(&harness, 0), Color::Indexed(2), "an alias is a command");
     assert_eq!(color_after_prompt(&harness, 7), Color::Indexed(6), "option");
-    assert_eq!(
-        color_after_prompt(&harness, 16),
-        Color::Indexed(3),
-        "string"
-    );
+    assert_eq!(color_after_prompt(&harness, 16), Color::Indexed(3), "string");
     harness.named(NamedKey::Backspace, COMMAND);
 
     harness.type_text("nocmdxyz .zshrc");
-    assert_eq!(
-        color_after_prompt(&harness, 0),
-        Color::Indexed(1),
-        "unknown command"
-    );
+    assert_eq!(color_after_prompt(&harness, 0), Color::Indexed(1), "unknown command");
     let snapshot = harness.snapshot(true);
     let row = snapshot.cursor.unwrap().point.row;
-    let path_cell = snapshot
-        .cell(GridPoint {
-            col: PROMPT.len() as u16 + 9,
-            row,
-        })
-        .unwrap();
+    let path_cell = snapshot.cell(GridPoint { col: PROMPT.len() as u16 + 9, row }).unwrap();
     assert!(
-        path_cell
-            .flags
-            .contains(beerminal_core::screen::CellFlags::UNDERLINE),
+        path_cell.flags.contains(beerminal_core::screen::CellFlags::UNDERLINE),
         "an existing file is underlined"
     );
 }
@@ -320,20 +273,13 @@ fn history_is_recalled_suggested_and_stored() {
 
     // The rest of the most recent match is offered dimmed, and Right accepts it.
     assert_eq!(harness.cursor_row(true), "listo> echo primero");
-    assert_eq!(
-        color_after_prompt(&harness, 8),
-        Color::Indexed(8),
-        "the suggestion is dimmed"
-    );
+    assert_eq!(color_after_prompt(&harness, 8), Color::Indexed(8), "the suggestion is dimmed");
     assert_eq!(harness.prompt.line(), Some("echo p"));
     harness.named(NamedKey::Right, Modifiers::NONE);
     assert_eq!(harness.prompt.line(), Some("echo primero"));
     harness.enter();
 
-    assert_eq!(
-        harness.stored_commands(),
-        ["echo primero", "(exit 3)", "echo segundo"]
-    );
+    assert_eq!(harness.stored_commands(), ["echo primero", "(exit 3)", "echo segundo"]);
 }
 
 #[test]
@@ -344,14 +290,8 @@ fn secrets_are_masked_and_space_prefixed_commands_are_not_stored() {
     harness.run("export MI_TOKEN=abc123");
     harness.run(" echo oculto");
     harness.run("echo visible");
-    assert_eq!(
-        harness.stored_commands(),
-        ["echo visible", "export MI_TOKEN=[REDACTED]"]
-    );
-    assert!(
-        harness.screen().contains("oculto"),
-        "the hidden command still ran"
-    );
+    assert_eq!(harness.stored_commands(), ["echo visible", "export MI_TOKEN=[REDACTED]"]);
+    assert!(harness.screen().contains("oculto"), "the hidden command still ran");
 }
 
 #[test]
@@ -364,11 +304,7 @@ fn a_recalled_command_can_be_deleted_for_good() {
     harness.named(NamedKey::Up, Modifiers::NONE);
     assert_eq!(harness.prompt.line(), Some("echo borrar-esto"));
     harness.named(NamedKey::Backspace, COMMAND);
-    assert_eq!(
-        harness.prompt.line(),
-        Some("echo conservar"),
-        "the next entry takes its place"
-    );
+    assert_eq!(harness.prompt.line(), Some("echo conservar"), "the next entry takes its place");
     assert_eq!(harness.stored_commands(), ["echo conservar"]);
 }
 
@@ -383,16 +319,9 @@ fn history_search_finds_and_places_a_command() {
     harness.type_text("manz");
     let screen = harness.screen();
     assert!(screen.contains("Historial: manz"), "{screen}");
-    assert!(
-        screen.contains("echo manzana") && !screen.contains("✓      echo pera"),
-        "{screen}"
-    );
+    assert!(screen.contains("echo manzana") && !screen.contains("✓      echo pera"), "{screen}");
     harness.named(NamedKey::Enter, Modifiers::NONE);
-    assert_eq!(
-        harness.prompt.line(),
-        Some("echo manzana"),
-        "placed on the line, not run"
-    );
+    assert_eq!(harness.prompt.line(), Some("echo manzana"), "placed on the line, not run");
     assert!(!harness.screen().contains("Historial:"));
 }
 
@@ -402,19 +331,12 @@ fn an_open_quote_continues_on_the_next_line() {
         return;
     };
     harness.type_text("echo \"uno");
-    assert_eq!(
-        harness.named(NamedKey::Enter, Modifiers::NONE),
-        KeyResult::Edited
-    );
+    assert_eq!(harness.named(NamedKey::Enter, Modifiers::NONE), KeyResult::Edited);
     harness.type_text("dos\"");
     harness.enter();
     let block = harness.session.last_block().unwrap();
     assert_eq!(block.command, "echo \"uno\ndos\"");
-    assert!(
-        harness.screen().contains("\nuno\ndos\n"),
-        "{}",
-        harness.screen()
-    );
+    assert!(harness.screen().contains("\nuno\ndos\n"), "{}", harness.screen());
 }
 
 #[test]
@@ -423,10 +345,7 @@ fn control_c_discards_the_line_and_gives_a_new_prompt() {
         return;
     };
     harness.type_text("rm -rf algo");
-    assert_eq!(
-        harness.press(Key::Char('c'), CONTROL, None),
-        KeyResult::Edited
-    );
+    assert_eq!(harness.press(Key::Char('c'), CONTROL, None), KeyResult::Edited);
     harness.wait_for_prompt();
     assert_eq!(harness.prompt.line(), Some(""));
     assert!(harness.session.last_block().is_none(), "nothing was run");
@@ -441,26 +360,15 @@ fn unknown_keys_hand_the_line_and_cursor_over_to_the_shell() {
     harness.named(NamedKey::Left, Modifiers::NONE);
     // Control+T is not an editor key: zsh receives the line, with its cursor
     // where ours was, and swaps the two characters around it.
-    assert_eq!(
-        harness.press(Key::Char('t'), CONTROL, None),
-        KeyResult::SentToShell
-    );
-    assert_eq!(
-        harness.prompt.line(),
-        None,
-        "the shell's own editor is in charge now"
-    );
+    assert_eq!(harness.press(Key::Char('t'), CONTROL, None), KeyResult::SentToShell);
+    assert_eq!(harness.prompt.line(), None, "the shell's own editor is in charge now");
 
     let received = wait_until(|| harness.cursor_row(false) == "listo> echo adb");
     assert!(received, "{}", harness.screen());
     harness.session.write_input(b"\r".to_vec()).unwrap();
     harness.wait_for_prompt();
     assert_eq!(harness.session.last_block().unwrap().command, "echo adb");
-    assert_eq!(
-        harness.prompt.line(),
-        Some(""),
-        "editing resumes at the next prompt"
-    );
+    assert_eq!(harness.prompt.line(), Some(""), "editing resumes at the next prompt");
 }
 
 #[test]
@@ -474,11 +382,7 @@ fn the_shells_own_history_is_imported_once() {
     harness.named(NamedKey::Up, Modifiers::NONE);
     assert_eq!(harness.prompt.line(), Some("comando-antiguo --de zsh"));
     harness.named(NamedKey::Up, Modifiers::NONE);
-    assert_eq!(
-        harness.prompt.line(),
-        Some("comando-antiguo --de zsh"),
-        "nothing older"
-    );
+    assert_eq!(harness.prompt.line(), Some("comando-antiguo --de zsh"), "nothing older");
 }
 
 #[test]
@@ -490,11 +394,7 @@ fn tab_completes_commands_files_and_git_branches() {
         fs::write(home.join("proyecto/.git/refs/heads/feature/login"), "0\n").unwrap();
         fs::write(home.join("proyecto/informe final.txt"), "x").unwrap();
         fs::create_dir_all(home.join(".ssh")).unwrap();
-        fs::write(
-            home.join(".ssh/config"),
-            "Host servidor-web\n  HostName 10.0.0.9\n",
-        )
-        .unwrap();
+        fs::write(home.join(".ssh/config"), "Host servidor-web\n  HostName 10.0.0.9\n").unwrap();
     };
     let Some(mut harness) = Harness::prepared("complete", "alias saluda-al-mundo=true", prepare)
     else {
@@ -547,34 +447,21 @@ fn several_candidates_open_a_menu_to_choose_from() {
     };
     harness.type_text("cat no");
     harness.named(NamedKey::Tab, Modifiers::NONE);
-    assert_eq!(
-        harness.prompt.line(),
-        Some("cat notas-"),
-        "the shared part is written"
-    );
+    assert_eq!(harness.prompt.line(), Some("cat notas-"), "the shared part is written");
     let screen = harness.screen();
-    assert!(
-        screen.contains("notas-febrero.txt") && screen.contains("3 candidatos"),
-        "{screen}"
-    );
+    assert!(screen.contains("notas-febrero.txt") && screen.contains("3 candidatos"), "{screen}");
 
     // Tab walks the list, writing each candidate; Shift+Tab goes back.
     harness.named(NamedKey::Tab, Modifiers::NONE);
     assert_eq!(harness.prompt.line(), Some("cat notas-enero.txt"));
     harness.named(NamedKey::Tab, Modifiers::NONE);
     assert_eq!(harness.prompt.line(), Some("cat notas-febrero.txt"));
-    let shift = Modifiers {
-        shift: true,
-        ..Modifiers::NONE
-    };
+    let shift = Modifiers { shift: true, ..Modifiers::NONE };
     harness.named(NamedKey::Tab, shift);
     assert_eq!(harness.prompt.line(), Some("cat notas-enero.txt"));
 
     // Enter accepts without running; Escape on a new menu restores the line.
-    assert_eq!(
-        harness.named(NamedKey::Enter, Modifiers::NONE),
-        KeyResult::Edited
-    );
+    assert_eq!(harness.named(NamedKey::Enter, Modifiers::NONE), KeyResult::Edited);
     assert_eq!(harness.prompt.line(), Some("cat notas-enero.txt "));
     assert!(!harness.screen().contains("candidatos"));
     harness.named(NamedKey::Backspace, COMMAND);
@@ -598,11 +485,89 @@ fn with_nothing_to_offer_tab_goes_to_the_shell() {
         return;
     };
     harness.type_text("echo zzzz-no-existe");
-    assert_eq!(
-        harness.named(NamedKey::Tab, Modifiers::NONE),
-        KeyResult::SentToShell
-    );
+    assert_eq!(harness.named(NamedKey::Tab, Modifiers::NONE), KeyResult::SentToShell);
     assert_eq!(harness.prompt.line(), None);
+}
+
+#[test]
+fn each_server_has_its_own_history_and_local_files_are_not_offered_there() {
+    const FAKE_SSH: &str = "#!/bin/sh\nfor last; do :; done\nHOME=$FAKE_REMOTE_HOME\n\
+        SHELL=$FAKE_REMOTE_SHELL\nexport HOME SHELL\nunset ZDOTDIR\ncd \"$HOME\" || exit 1\n\
+        exec \"$SHELL\" -c \"$last\"\n";
+    let prepare = |home: &Path| {
+        use std::os::unix::fs::PermissionsExt;
+        fs::create_dir_all(home.join("bin")).unwrap();
+        fs::create_dir_all(home.join("servidor")).unwrap();
+        fs::write(home.join("bin/ssh"), FAKE_SSH).unwrap();
+        fs::set_permissions(home.join("bin/ssh"), fs::Permissions::from_mode(0o755)).unwrap();
+        fs::write(home.join("servidor/.bashrc"), "PS1='remoto> '\n").unwrap();
+        fs::write(home.join("servidor/informe remoto.txt"), "x").unwrap();
+        fs::create_dir_all(home.join("servidor/.git/refs/heads")).unwrap();
+        fs::write(home.join("servidor/.git/HEAD"), "ref: refs/heads/main\n").unwrap();
+        fs::write(home.join("servidor/.git/refs/heads/produccion"), "0\n").unwrap();
+        fs::write(home.join("archivo-local.txt"), "x").unwrap();
+    };
+    let zshrc = "PATH=\"$HOME/bin:$PATH\"";
+    let Some(mut harness) = Harness::prepared("remote", zshrc, prepare) else { return };
+    harness.run("echo solo-local");
+
+    // Connect: the next prompt is the server's, with an empty history of its own.
+    harness.run("ssh servidor");
+    assert!(harness.screen().contains("remoto>"), "{}", harness.screen());
+    harness.named(NamedKey::Up, Modifiers::NONE);
+    assert_eq!(harness.prompt.line(), Some(""), "nothing local is offered on the server");
+    harness.run("echo solo-remoto");
+    harness.named(NamedKey::Up, Modifiers::NONE);
+    assert_eq!(harness.prompt.line(), Some("echo solo-remoto"));
+    harness.named(NamedKey::Down, Modifiers::NONE);
+
+    // Tab asks the server about its own files: the answer arrives a moment
+    // later and completes the word. This machine's files are never offered.
+    harness.type_text("cat inf");
+    assert_eq!(harness.named(NamedKey::Tab, Modifiers::NONE), KeyResult::Edited);
+    harness.settle();
+    assert_eq!(harness.prompt.line(), Some("cat informe\\ remoto.txt "));
+    harness.named(NamedKey::Backspace, COMMAND);
+
+    // A file of this machine is not on the server: with nothing to offer,
+    // Tab is left to the remote shell's own completion.
+    harness.type_text("cat archivo-l");
+    assert_eq!(harness.named(NamedKey::Tab, Modifiers::NONE), KeyResult::SentToShell);
+    harness.session.write_input(vec![0x03]).unwrap();
+    harness.wait_for_prompt();
+
+    // Branches of the repository on the server, read through the same channel.
+    harness.type_text("git checkout pro");
+    harness.named(NamedKey::Tab, Modifiers::NONE);
+    harness.settle();
+    assert_eq!(harness.prompt.line(), Some("git checkout produccion "));
+    harness.named(NamedKey::Backspace, COMMAND);
+
+    // An existing remote path is recognised (underlined) once the server answers.
+    harness.type_text("ls informe\\ remoto.txt");
+    harness.settle();
+    let snapshot = harness.snapshot(true);
+    let row = snapshot.cursor.unwrap().point.row;
+    let cell = snapshot.cell(GridPoint { col: "remoto> ls i".len() as u16, row }).unwrap();
+    assert!(
+        cell.flags.contains(beerminal_core::screen::CellFlags::UNDERLINE),
+        "{}",
+        harness.screen()
+    );
+    harness.named(NamedKey::Backspace, COMMAND);
+
+    let remote = harness.session.last_block().unwrap().context;
+    assert_eq!(remote.scope, beerminal_core::shell::ShellScope::Remote);
+    assert_eq!(harness.stored_commands(), ["echo solo-remoto"]);
+
+    // Back home, the local history is intact and has nothing from the server.
+    harness.run("exit");
+    harness.named(NamedKey::Up, Modifiers::NONE);
+    assert_eq!(harness.prompt.line(), Some("ssh servidor"));
+    harness.named(NamedKey::Up, Modifiers::NONE);
+    assert_eq!(harness.prompt.line(), Some("echo solo-local"));
+    harness.named(NamedKey::Up, Modifiers::NONE);
+    assert_eq!(harness.prompt.line(), Some("echo solo-local"), "nothing older");
 }
 
 fn wait_until(mut condition: impl FnMut() -> bool) -> bool {

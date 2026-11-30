@@ -29,38 +29,15 @@ pub fn overlay_editor(snapshot: &mut ScreenSnapshot, chars: &[StyledChar], curso
             continue;
         };
         let (fg, flags) = style_colors(placed.style);
-        let point = GridPoint {
-            col: placed.col,
-            row,
-        };
-        snapshot.set(
-            point,
-            Cell {
-                ch: placed.ch,
-                fg,
-                bg: Color::Background,
-                flags,
-            },
-        );
+        let point = GridPoint { col: placed.col, row };
+        snapshot.set(point, Cell { ch: placed.ch, fg, bg: Color::Background, flags });
         if placed.width == 2 {
-            let spacer = Cell {
-                flags: CellFlags::WIDE_SPACER,
-                ..Cell::BLANK
-            };
-            snapshot.set(
-                GridPoint {
-                    col: placed.col + 1,
-                    row,
-                },
-                spacer,
-            );
+            let spacer = Cell { flags: CellFlags::WIDE_SPACER, ..Cell::BLANK };
+            snapshot.set(GridPoint { col: placed.col + 1, row }, spacer);
         }
     }
     snapshot.cursor = screen_row(layout.cursor.0).map(|row| Cursor {
-        point: GridPoint {
-            col: layout.cursor.1,
-            row,
-        },
+        point: GridPoint { col: layout.cursor.1, row },
         shape: terminal_cursor.shape,
     });
 }
@@ -93,34 +70,16 @@ mod tests {
             let ch = char::from(b'0' + (row % 10) as u8);
             snapshot.set(GridPoint { col: 0, row }, Cell { ch, ..Cell::BLANK });
         }
-        snapshot.set(
-            GridPoint {
-                col: 0,
-                row: prompt_row,
-            },
-            Cell {
-                ch: '>',
-                ..Cell::BLANK
-            },
-        );
+        snapshot.set(GridPoint { col: 0, row: prompt_row }, Cell { ch: '>', ..Cell::BLANK });
         snapshot.cursor = Some(Cursor {
-            point: GridPoint {
-                col: 2,
-                row: prompt_row,
-            },
+            point: GridPoint { col: 2, row: prompt_row },
             shape: CursorShape::Block,
         });
         snapshot
     }
 
     fn row_text(snapshot: &ScreenSnapshot, row: u16) -> String {
-        snapshot
-            .row(row)
-            .iter()
-            .map(|cell| cell.ch)
-            .collect::<String>()
-            .trim_end()
-            .to_owned()
+        snapshot.row(row).iter().map(|cell| cell.ch).collect::<String>().trim_end().to_owned()
     }
 
     fn chars(text: &str, style: TextStyle) -> Vec<StyledChar> {
@@ -130,11 +89,7 @@ mod tests {
     #[test]
     fn text_is_drawn_after_the_prompt_with_the_cursor_inside() {
         let mut snapshot = snapshot_with_prompt(4, 1);
-        overlay_editor(
-            &mut snapshot,
-            &chars("ls", TextStyle::Token(TokenKind::Command)),
-            1,
-        );
+        overlay_editor(&mut snapshot, &chars("ls", TextStyle::Token(TokenKind::Command)), 1);
         assert_eq!(row_text(&snapshot, 1), "> ls");
         let cell = snapshot.cell(GridPoint { col: 2, row: 1 }).unwrap();
         assert_eq!(cell.fg, Color::Indexed(2));

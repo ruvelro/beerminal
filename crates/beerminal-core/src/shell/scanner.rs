@@ -31,10 +31,7 @@ impl MarkScanner {
         let mut rest = input;
         while !rest.is_empty() {
             if self.candidate.is_empty() {
-                let plain = rest
-                    .iter()
-                    .position(|byte| *byte == ESC)
-                    .unwrap_or(rest.len());
+                let plain = rest.iter().position(|byte| *byte == ESC).unwrap_or(rest.len());
                 if plain > 0 {
                     emit(Segment::Output(&rest[..plain]));
                 }
@@ -71,9 +68,7 @@ impl MarkScanner {
     }
 
     fn complete(&mut self, payload_end: usize, emit: &mut impl FnMut(Segment<'_>)) {
-        emit(Segment::Mark(
-            &self.candidate[MARK_PREFIX.len()..payload_end],
-        ));
+        emit(Segment::Mark(&self.candidate[MARK_PREFIX.len()..payload_end]));
         self.candidate.clear();
     }
 

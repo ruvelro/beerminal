@@ -22,10 +22,7 @@ impl Theme {
     /// The built-in dark theme, used whenever a requested theme is unavailable.
     #[must_use]
     pub fn default_dark() -> Self {
-        Self {
-            name: ThemeName::from_builtin(DEFAULT_DARK_THEME),
-            palette: Palette::default_dark(),
-        }
+        Self { name: ThemeName::from_builtin(DEFAULT_DARK_THEME), palette: Palette::default_dark() }
     }
 }
 
@@ -40,10 +37,7 @@ impl ThemeSet {
     /// A set that shows the same theme regardless of the system appearance.
     #[must_use]
     pub fn single(theme: Theme) -> Self {
-        Self {
-            dark: theme.clone(),
-            light: theme,
-        }
+        Self { dark: theme.clone(), light: theme }
     }
 
     #[must_use]

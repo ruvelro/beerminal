@@ -13,11 +13,12 @@ use beerminal_core::ports::{
     CellSide, EventSink, ScrollRequest, SelectionKind, SessionError, TerminalSession,
 };
 use beerminal_core::screen::{CellPixels, GridPoint, GridSize, ScreenSnapshot};
+use beerminal_core::shell::SessionNonce;
 use beerminal_core::theme::Palette;
 
 use crate::dimensions::window_size;
 use crate::emulator::Emulator;
-use crate::integration::{random_nonce, supports_integration, IntegrationPaths};
+use crate::integration::{random_nonce, IntegrationPaths, ShellKind};
 use crate::io::{make_blocking, run_reader, run_writer};
 use crate::listener::SessionListener;
 use crate::shell::ShellCommand;
@@ -57,15 +58,7 @@ impl PtySession {
         options: SessionOptions,
         sink: EventSink,
     ) -> Result<Self, SessionError> {
-        // Integration needs a secret nonce; without a random source it stays off.
-        let nonce = options
-            .integration
-            .filter(|_| supports_integration(&command.program))
-            .and_then(|paths| Some((paths, random_nonce().ok()?)))
-            .map(|(paths, nonce)| {
-                command.env.extend(paths.zsh_environment(&nonce));
-                nonce
-            });
+        let nonce = integrate(&mut command, options.integration.as_ref());
 
         let (input, input_queue) = channel();
         let listener = SessionListener::new(Arc::clone(&sink), options.palette, input.clone());
@@ -79,17 +72,10 @@ impl PtySession {
         let writer = pty.file().try_clone().map_err(spawn_error)?;
 
         let reader_emulator = Arc::clone(&emulator);
-        spawn_thread("pty-reader", move || {
-            run_reader(reader, reader_emulator, sink)
-        })?;
+        spawn_thread("pty-reader", move || run_reader(reader, reader_emulator, sink))?;
         spawn_thread("pty-writer", move || run_writer(writer, input_queue))?;
 
-        Ok(Self {
-            emulator,
-            input,
-            listener,
-            pty: Mutex::new(pty),
-        })
+        Ok(Self { emulator, input, listener, pty: Mutex::new(pty) })
     }
 
     /// The most recent command block reported by the shell integration.
@@ -106,10 +92,7 @@ impl TerminalSession for PtySession {
 
     fn resize(&self, size: GridSize, cell: CellPixels) -> Result<(), SessionError> {
         self.emulator.lock().resize(size);
-        self.pty
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .on_resize(window_size(size, cell));
+        self.pty.lock().unwrap_or_else(PoisonError::into_inner).on_resize(window_size(size, cell));
         Ok(())
     }
 
@@ -145,11 +128,27 @@ impl TerminalSession for PtySession {
     }
 
     fn selection_text(&self) -> Option<String> {
-        self.emulator
-            .lock()
-            .term
-            .selection_to_string()
-            .filter(|text| !text.is_empty())
+        self.emulator.lock().term.selection_to_string().filter(|text| !text.is_empty())
+    }
+
+    fn answer_remote(&self, integrate: bool) -> Result<(), SessionError> {
+        let mut emulator = self.emulator.lock();
+        // The reply goes to the shell's `read`, which is waiting on the keyboard
+        // channel; with no request pending nothing may be typed into the shell.
+        let reply = if integrate {
+            match random_nonce() {
+                Ok(nonce) if emulator.accept_remote(nonce.clone()) => nonce.as_str().to_owned(),
+                Ok(_) => return Ok(()),
+                Err(_) if emulator.reject_remote() => "-".to_owned(),
+                Err(_) => return Ok(()),
+            }
+        } else if emulator.reject_remote() {
+            "-".to_owned()
+        } else {
+            return Ok(());
+        };
+        drop(emulator);
+        self.input.send(format!("{reply}\n").into_bytes()).map_err(|_| SessionError::Closed)
     }
 
     fn set_palette(&self, palette: &Palette) {
@@ -157,12 +156,22 @@ impl TerminalSession for PtySession {
     }
 }
 
+/// Prepares `command` to load the shell integration, if its shell supports
+/// it. Returns the nonce the shell will sign its marks with.
+fn integrate(command: &mut ShellCommand, paths: Option<&IntegrationPaths>) -> Option<SessionNonce> {
+    let paths = paths?;
+    let kind = ShellKind::of(&command.program)?;
+    // Integration needs a secret nonce; without a random source it stays off.
+    let nonce = random_nonce().ok()?;
+    command.env.extend(paths.environment(kind, &nonce));
+    if let Some(arguments) = paths.arguments(kind) {
+        command.args = arguments;
+    }
+    Some(nonce)
+}
+
 fn spawn_thread(name: &str, body: impl FnOnce() + Send + 'static) -> Result<(), SessionError> {
-    std::thread::Builder::new()
-        .name(name.to_owned())
-        .spawn(body)
-        .map(drop)
-        .map_err(spawn_error)
+    std::thread::Builder::new().name(name.to_owned()).spawn(body).map(drop).map_err(spawn_error)
 }
 
 fn spawn_error(error: std::io::Error) -> SessionError {

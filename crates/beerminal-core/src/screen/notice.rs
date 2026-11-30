@@ -15,14 +15,7 @@ pub fn overlay_notice(snapshot: &mut ScreenSnapshot, text: &str) {
     let mut chars = std::iter::once(' ').chain(text.chars().filter(|ch| !ch.is_control()));
     for col in 0..size.cols {
         let ch = chars.next().unwrap_or(' ');
-        snapshot.set(
-            GridPoint { col, row },
-            Cell {
-                ch,
-                flags,
-                ..Cell::BLANK
-            },
-        );
+        snapshot.set(GridPoint { col, row }, Cell { ch, flags, ..Cell::BLANK });
     }
 }
 
@@ -41,10 +34,7 @@ mod tests {
         overlay_notice(&mut snapshot, "hola");
         assert_eq!(row_text(&snapshot, 0), "        ");
         assert_eq!(row_text(&snapshot, 1), " hola   ");
-        assert!(snapshot
-            .row(1)
-            .iter()
-            .all(|cell| cell.flags.contains(CellFlags::INVERSE)));
+        assert!(snapshot.row(1).iter().all(|cell| cell.flags.contains(CellFlags::INVERSE)));
     }
 
     #[test]

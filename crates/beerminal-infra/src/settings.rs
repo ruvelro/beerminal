@@ -25,11 +25,7 @@ pub struct FileSettings {
 impl FileSettings {
     #[must_use]
     pub fn new(paths: ConfigPaths) -> Self {
-        Self {
-            paths,
-            watched: Vec::new(),
-            stamp: Vec::new(),
-        }
+        Self { paths, watched: Vec::new(), stamp: Vec::new() }
     }
 
     fn theme_or_default(&self, name: &ThemeName, warnings: &mut Vec<String>) -> Theme {
@@ -42,11 +38,7 @@ impl FileSettings {
     fn current_stamp(&self) -> Stamp {
         self.watched
             .iter()
-            .map(|path| {
-                std::fs::metadata(path)
-                    .and_then(|meta| meta.modified())
-                    .ok()
-            })
+            .map(|path| std::fs::metadata(path).and_then(|meta| meta.modified()).ok())
             .collect()
     }
 }
@@ -71,11 +63,7 @@ impl SettingsSource for FileSettings {
             theme_path(&self.paths.themes_dir, &light_name),
         ];
         self.stamp = self.current_stamp();
-        Settings {
-            config,
-            themes: ThemeSet { dark, light },
-            warnings,
-        }
+        Settings { config, themes: ThemeSet { dark, light }, warnings }
     }
 
     fn changed(&self) -> bool {
@@ -127,11 +115,7 @@ mod tests {
     #[test]
     fn unknown_theme_warns_and_uses_the_default() {
         let dir = TempDir::new("unknown-theme");
-        fs::write(
-            dir.path().join("config.toml"),
-            "[theme]\nname = \"ghost\"\n",
-        )
-        .unwrap();
+        fs::write(dir.path().join("config.toml"), "[theme]\nname = \"ghost\"\n").unwrap();
         let settings = FileSettings::new(ConfigPaths::in_dir(dir.path())).load();
         assert_eq!(settings.themes.dark.name.as_str(), DEFAULT_DARK_THEME);
         assert_eq!(settings.warnings.len(), 1);

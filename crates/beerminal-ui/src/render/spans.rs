@@ -29,10 +29,7 @@ pub(crate) struct Span {
 /// Trailing blank cells are dropped; hidden cells are drawn as spaces.
 pub(crate) fn row_spans(cells: &[Cell], palette: &Palette, text: &mut String) -> Vec<Span> {
     text.clear();
-    let visible = cells
-        .iter()
-        .rposition(Cell::has_visible_glyph)
-        .map_or(0, |last| last + 1);
+    let visible = cells.iter().rposition(Cell::has_visible_glyph).map_or(0, |last| last + 1);
     let mut spans: Vec<Span> = Vec::new();
 
     let mut previous_on_grid = true;
@@ -40,11 +37,7 @@ pub(crate) fn row_spans(cells: &[Cell], palette: &Palette, text: &mut String) ->
         if cell.flags.contains(CellFlags::WIDE_SPACER) {
             continue;
         }
-        let ch = if cell.flags.contains(CellFlags::HIDDEN) {
-            ' '
-        } else {
-            cell.ch
-        };
+        let ch = if cell.flags.contains(CellFlags::HIDDEN) { ' ' } else { cell.ch };
         let start = text.len();
         text.push(ch);
         let style = style_of(cell, palette);
@@ -88,11 +81,7 @@ mod tests {
     }
 
     fn red(ch: char) -> Cell {
-        Cell {
-            ch,
-            fg: Color::Indexed(1),
-            ..Cell::BLANK
-        }
+        Cell { ch, fg: Color::Indexed(1), ..Cell::BLANK }
     }
 
     #[test]
@@ -128,10 +117,7 @@ mod tests {
 
     #[test]
     fn wide_spacers_are_skipped() {
-        let spacer = Cell {
-            flags: CellFlags::WIDE_SPACER,
-            ..Cell::BLANK
-        };
+        let spacer = Cell { flags: CellFlags::WIDE_SPACER, ..Cell::BLANK };
         let cells = [plain('日'), spacer, plain('a')];
         let mut text = String::new();
         row_spans(&cells, &Palette::default_dark(), &mut text);
@@ -140,10 +126,7 @@ mod tests {
 
     #[test]
     fn unusual_glyphs_are_isolated_and_later_text_keeps_its_column() {
-        let spacer = Cell {
-            flags: CellFlags::WIDE_SPACER,
-            ..Cell::BLANK
-        };
+        let spacer = Cell { flags: CellFlags::WIDE_SPACER, ..Cell::BLANK };
         let cells = [plain('a'), plain('🍺'), spacer, plain('b'), plain('c')];
         let mut text = String::new();
         let spans = row_spans(&cells, &Palette::default_dark(), &mut text);
@@ -156,9 +139,6 @@ mod tests {
     fn accented_latin_text_stays_in_one_run() {
         let cells: Vec<Cell> = "señal ─┤".chars().map(plain).collect();
         let mut text = String::new();
-        assert_eq!(
-            row_spans(&cells, &Palette::default_dark(), &mut text).len(),
-            1
-        );
+        assert_eq!(row_spans(&cells, &Palette::default_dark(), &mut text).len(), 1);
     }
 }

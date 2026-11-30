@@ -24,10 +24,7 @@ pub fn resolve_cell_colors(cell: &Cell, palette: &Palette) -> ResolvedColors {
     if cell.flags.contains(CellFlags::SELECTED) {
         background = palette.selection;
     }
-    ResolvedColors {
-        foreground,
-        background,
-    }
+    ResolvedColors { foreground, background }
 }
 
 #[cfg(test)]
@@ -38,10 +35,7 @@ mod tests {
     #[test]
     fn inverse_swaps_colors() {
         let palette = Palette::default_dark();
-        let cell = Cell {
-            flags: CellFlags::INVERSE,
-            ..Cell::BLANK
-        };
+        let cell = Cell { flags: CellFlags::INVERSE, ..Cell::BLANK };
         let colors = resolve_cell_colors(&cell, &palette);
         assert_eq!(colors.foreground, palette.background);
         assert_eq!(colors.background, palette.foreground);
@@ -50,11 +44,7 @@ mod tests {
     #[test]
     fn selection_overrides_the_background() {
         let palette = Palette::default_dark();
-        let cell = Cell {
-            bg: Color::Indexed(1),
-            flags: CellFlags::SELECTED,
-            ..Cell::BLANK
-        };
+        let cell = Cell { bg: Color::Indexed(1), flags: CellFlags::SELECTED, ..Cell::BLANK };
         let colors = resolve_cell_colors(&cell, &palette);
         assert_eq!(colors.background, palette.selection);
         assert_eq!(colors.foreground, palette.foreground);
@@ -64,11 +54,7 @@ mod tests {
     fn dim_darkens_only_the_foreground() {
         let palette = Palette::default_dark();
         let white = Color::Rgb(Rgb::new(255, 255, 255));
-        let cell = Cell {
-            fg: white,
-            flags: CellFlags::DIM,
-            ..Cell::BLANK
-        };
+        let cell = Cell { fg: white, flags: CellFlags::DIM, ..Cell::BLANK };
         let colors = resolve_cell_colors(&cell, &palette);
         assert_eq!(colors.foreground, Rgb::new(170, 170, 170));
         assert_eq!(colors.background, palette.background);

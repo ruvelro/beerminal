@@ -43,10 +43,7 @@ pub struct HistorySearch {
 impl HistorySearch {
     #[must_use]
     pub fn new(query: &str) -> Self {
-        Self {
-            query: query.to_owned(),
-            selected: 0,
-        }
+        Self { query: query.to_owned(), selected: 0 }
     }
 
     #[must_use]
@@ -68,8 +65,7 @@ impl HistorySearch {
         let results = self.results(history);
         match action {
             SearchAction::Type(text) => {
-                self.query
-                    .extend(text.chars().filter(|ch| !ch.is_control()));
+                self.query.extend(text.chars().filter(|ch| !ch.is_control()));
                 self.selected = 0;
             }
             SearchAction::DeleteBack => {
@@ -82,18 +78,14 @@ impl HistorySearch {
             SearchAction::Newer => self.selected = self.selected.saturating_sub(1),
             SearchAction::Close => return SearchOutcome::Close,
             SearchAction::Accept => {
-                return results
-                    .get(self.selected)
-                    .map_or(SearchOutcome::Close, |entry| {
-                        SearchOutcome::Accept(entry.command.clone())
-                    });
+                return results.get(self.selected).map_or(SearchOutcome::Close, |entry| {
+                    SearchOutcome::Accept(entry.command.clone())
+                });
             }
             SearchAction::Remove => {
-                return results
-                    .get(self.selected)
-                    .map_or(SearchOutcome::Continue, |entry| {
-                        SearchOutcome::Remove(entry.command.clone())
-                    });
+                return results.get(self.selected).map_or(SearchOutcome::Continue, |entry| {
+                    SearchOutcome::Remove(entry.command.clone())
+                });
             }
         }
         SearchOutcome::Continue
@@ -101,9 +93,7 @@ impl HistorySearch {
 
     /// Call after a result was deleted, so the selection stays in range.
     pub fn entry_removed(&mut self, history: &HistoryList) {
-        self.selected = self
-            .selected
-            .min(self.results(history).len().saturating_sub(1));
+        self.selected = self.selected.min(self.results(history).len().saturating_sub(1));
     }
 }
 
@@ -126,11 +116,7 @@ pub fn search_action(press: &KeyPress) -> Option<SearchAction> {
             _ => None,
         },
         Key::Char(_) if modifiers.command => None,
-        Key::Char(_) => press
-            .text
-            .clone()
-            .filter(|text| !text.is_empty())
-            .map(SearchAction::Type),
+        Key::Char(_) => press.text.clone().filter(|text| !text.is_empty()).map(SearchAction::Type),
         Key::Named(_) => None,
     }
 }
@@ -169,12 +155,7 @@ mod tests {
 
     fn history() -> HistoryList {
         let commands = ["docker ps", "git push", "docker compose up", "ls"];
-        HistoryList::new(
-            commands
-                .iter()
-                .map(|command| HistoryEntry::new(command))
-                .collect(),
-        )
+        HistoryList::new(commands.iter().map(|command| HistoryEntry::new(command)).collect())
     }
 
     #[test]
@@ -198,10 +179,7 @@ mod tests {
         search.apply(SearchAction::Older, &history);
         assert_eq!(search.selected(), 1);
         let accepted = search.apply(SearchAction::Accept, &history);
-        assert_eq!(
-            accepted,
-            SearchOutcome::Accept("docker compose up".to_owned())
-        );
+        assert_eq!(accepted, SearchOutcome::Accept("docker compose up".to_owned()));
         search.apply(SearchAction::Newer, &history);
         search.apply(SearchAction::Newer, &history);
         assert_eq!(search.selected(), 0);
@@ -211,14 +189,8 @@ mod tests {
     fn accepting_or_removing_with_no_results_is_harmless() {
         let history = history();
         let mut search = HistorySearch::new("nada");
-        assert_eq!(
-            search.apply(SearchAction::Accept, &history),
-            SearchOutcome::Close
-        );
-        assert_eq!(
-            search.apply(SearchAction::Remove, &history),
-            SearchOutcome::Continue
-        );
+        assert_eq!(search.apply(SearchAction::Accept, &history), SearchOutcome::Close);
+        assert_eq!(search.apply(SearchAction::Remove, &history), SearchOutcome::Continue);
     }
 
     #[test]
@@ -227,10 +199,7 @@ mod tests {
         let mut search = HistorySearch::new("docker");
         search.apply(SearchAction::Older, &history);
         let outcome = search.apply(SearchAction::Remove, &history);
-        assert_eq!(
-            outcome,
-            SearchOutcome::Remove("docker compose up".to_owned())
-        );
+        assert_eq!(outcome, SearchOutcome::Remove("docker compose up".to_owned()));
         history.remove("docker compose up");
         search.entry_removed(&history);
         assert_eq!(search.selected(), 0);
@@ -238,23 +207,10 @@ mod tests {
 
     #[test]
     fn keys_map_to_actions() {
-        let press = |key, modifiers| KeyPress {
-            key,
-            modifiers,
-            text: None,
-        };
-        let control = Modifiers {
-            control: true,
-            ..Modifiers::NONE
-        };
-        let command = Modifiers {
-            command: true,
-            ..Modifiers::NONE
-        };
-        assert_eq!(
-            search_action(&press(Key::Char('r'), control)),
-            Some(SearchAction::Older)
-        );
+        let press = |key, modifiers| KeyPress { key, modifiers, text: None };
+        let control = Modifiers { control: true, ..Modifiers::NONE };
+        let command = Modifiers { command: true, ..Modifiers::NONE };
+        assert_eq!(search_action(&press(Key::Char('r'), control)), Some(SearchAction::Older));
         assert_eq!(
             search_action(&press(Key::Named(NamedKey::Escape), Modifiers::NONE)),
             Some(SearchAction::Close)
@@ -263,19 +219,10 @@ mod tests {
             search_action(&press(Key::Named(NamedKey::Backspace), command)),
             Some(SearchAction::Remove)
         );
-        let typed = KeyPress {
-            key: Key::Char('a'),
-            modifiers: Modifiers::NONE,
-            text: Some("a".into()),
-        };
-        assert_eq!(
-            search_action(&typed),
-            Some(SearchAction::Type("a".to_owned()))
-        );
-        assert_eq!(
-            search_action(&press(Key::Named(NamedKey::Tab), Modifiers::NONE)),
-            None
-        );
+        let typed =
+            KeyPress { key: Key::Char('a'), modifiers: Modifiers::NONE, text: Some("a".into()) };
+        assert_eq!(search_action(&typed), Some(SearchAction::Type("a".to_owned())));
+        assert_eq!(search_action(&press(Key::Named(NamedKey::Tab), Modifiers::NONE)), None);
     }
 
     #[test]

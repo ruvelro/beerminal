@@ -22,9 +22,8 @@ pub(crate) fn load_font_system(family: &str) -> FontSystem {
         // A missing optional font only reduces glyph coverage.
         let _ = database.load_font_file(path);
     }
-    let has_family = database
-        .faces()
-        .any(|face| face.families.iter().any(|(name, _)| name == family));
+    let has_family =
+        database.faces().any(|face| face.families.iter().any(|(name, _)| name == family));
     if !has_family {
         database.load_system_fonts();
     }
@@ -64,10 +63,7 @@ pub(crate) fn fit_font(
 
 fn snap_to_pixels(advance: f32, font_px: f32, height: f32) -> FontFit {
     let width = advance.round().max(1.0);
-    FontFit {
-        cell: CellPixels { width, height },
-        font_px: font_px * width / advance,
-    }
+    FontFit { cell: CellPixels { width, height }, font_px: font_px * width / advance }
 }
 
 #[cfg(test)]
@@ -77,13 +73,7 @@ mod tests {
     #[test]
     fn font_size_is_adjusted_to_a_whole_pixel_advance() {
         let fit = snap_to_pixels(8.43, 14.0, 17.0);
-        assert_eq!(
-            fit.cell,
-            CellPixels {
-                width: 8.0,
-                height: 17.0
-            }
-        );
+        assert_eq!(fit.cell, CellPixels { width: 8.0, height: 17.0 });
         // At the adjusted size the advance is exactly the cell width.
         let advance_per_px = 8.43 / 14.0;
         assert!((fit.font_px * advance_per_px - 8.0).abs() < 1e-4);

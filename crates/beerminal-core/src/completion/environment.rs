@@ -19,9 +19,6 @@ pub struct Environment<'a> {
 
 impl std::fmt::Debug for Environment<'_> {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter
-            .debug_struct("Environment")
-            .field("cwd", &self.cwd)
-            .finish_non_exhaustive()
+        formatter.debug_struct("Environment").field("cwd", &self.cwd).finish_non_exhaustive()
     }
 }

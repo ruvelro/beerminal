@@ -8,7 +8,7 @@ use winit::event::{ElementState, KeyEvent};
 use winit::platform::modifier_supplement::KeyEventExtModifierSupplement;
 
 use super::messages::CLIPBOARD_FAILED;
-use super::paste::Notice;
+use super::notice::Notice;
 use super::running::Running;
 use crate::error::UiError;
 use crate::input;
@@ -96,31 +96,18 @@ mod tests {
 
     #[test]
     fn only_shift_page_keys_scroll_the_history() {
-        let shift = Modifiers {
-            shift: true,
-            ..Modifiers::NONE
-        };
+        let shift = Modifiers { shift: true, ..Modifiers::NONE };
         let page_up = Key::Named(NamedKey::PageUp);
-        assert_eq!(
-            scrollback_shortcut(page_up, shift),
-            Some(ScrollRequest::PageUp)
-        );
+        assert_eq!(scrollback_shortcut(page_up, shift), Some(ScrollRequest::PageUp));
         assert_eq!(scrollback_shortcut(page_up, Modifiers::NONE), None);
         assert_eq!(scrollback_shortcut(Key::Char('a'), shift), None);
     }
 
     #[test]
     fn enter_accepts_and_escape_rejects() {
-        let press = |key| KeyPress {
-            key,
-            modifiers: Modifiers::NONE,
-            text: None,
-        };
+        let press = |key| KeyPress { key, modifiers: Modifiers::NONE, text: None };
         assert_eq!(answer_key(&press(Key::Named(NamedKey::Enter))), Some(true));
-        assert_eq!(
-            answer_key(&press(Key::Named(NamedKey::Escape))),
-            Some(false)
-        );
+        assert_eq!(answer_key(&press(Key::Named(NamedKey::Escape))), Some(false));
         assert_eq!(answer_key(&press(Key::Char('y'))), None);
     }
 }

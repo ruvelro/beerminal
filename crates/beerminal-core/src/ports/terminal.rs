@@ -86,6 +86,10 @@ pub trait TerminalSession {
     /// The selected text, or `None` if nothing is selected.
     fn selection_text(&self) -> Option<String>;
 
+    /// Answers the shell's pending request to integrate a remote shell (see
+    /// `ShellEvent::RemoteRequested`). Without a pending request it does nothing.
+    fn answer_remote(&self, integrate: bool) -> Result<(), SessionError>;
+
     /// Tells the session which colors to report to programs that ask for them.
     fn set_palette(&self, palette: &Palette);
 }
