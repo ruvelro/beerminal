@@ -1,0 +1,16 @@
+[package]
+name = "beerminal"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+beerminal-core.workspace = true
+beerminal-infra.workspace = true
+beerminal-term.workspace = true
+beerminal-ui.workspace = true

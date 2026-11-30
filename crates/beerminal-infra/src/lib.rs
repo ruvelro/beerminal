@@ -1,0 +1,25 @@
+//! Infrastructure adapters: configuration files, clipboard and link opening.
+
+#![forbid(unsafe_code)]
+
+mod clipboard;
+mod config_file;
+mod files;
+mod flatten;
+mod macos_defaults;
+mod opener;
+mod paths;
+mod settings;
+mod shell_files;
+mod sqlite_history;
+mod text_file;
+mod theme_file;
+
+pub use clipboard::SystemClipboard;
+pub use files::LocalFileSystem;
+pub use macos_defaults::enable_key_repeat;
+pub use opener::SystemOpener;
+pub use paths::{ConfigPaths, DataPaths};
+pub use settings::FileSettings;
+pub use shell_files::install_files;
+pub use sqlite_history::SqliteHistory;

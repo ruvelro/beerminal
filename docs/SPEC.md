@@ -1,0 +1,431 @@
+# Beerminal — Especificación v0.1
+
+Estado: **M0 a M4 implementados**; M5–M7 pendientes.
+
+## 1. Objetivo
+
+Terminal nativo para macOS, escrito en Rust, que se comporte como un terminal normal y añada solo
+un puñado de funciones de productividad tomadas de Warp, con el menor consumo posible de CPU y RAM.
+
+### Principios
+
+1. **Terminal primero.** Cualquier programa (vim, htop, ssh, tmux) debe funcionar como en un terminal clásico.
+2. **Reposo gratis.** Sin actividad no se redibuja ni se despierta ningún hilo.
+3. **Seguridad por defecto.** Nada se ejecuta, se escribe en disco ni sale por red sin una acción explícita del usuario.
+4. **Núcleo aislado.** La lógica de dominio no conoce la ventana, el sistema de archivos, la red ni SQLite.
+5. **Local.** Sin cuenta, sin nube, sin telemetría.
+
+### Fuera de alcance
+
+Agentes, nube/sincronización, login, notebooks, editor de código, sesiones compartidas, voz,
+plugins, implementación propia de SSH, Windows y Linux (el núcleo se mantiene portable, pero solo
+se construye y prueba macOS).
+
+## 2. Presupuesto de recursos
+
+Son objetivos a validar con mediciones en el hito M0; si el renderizador elegido no los cumple, se
+revisa antes de seguir.
+
+| Métrica | Objetivo |
+|---|---|
+| CPU en reposo | 0 % (ningún temporizador periódico) |
+| RAM, una ventana con una sesión | ≤ 60 MB |
+| RAM por sesión adicional (10 000 líneas de scroll) | ≤ 10 MB |
+| Arranque en frío hasta prompt | ≤ 150 ms |
+| Latencia tecla → píxel | ≤ 10 ms |
+| Binario | ≤ 15 MB |
+
+### Mediciones (2026-11-30, Apple Silicon, pantalla 1x, build release)
+
+| Métrica | Objetivo | M0 | M1 | Estado |
+|---|---|---|---|---|
+| CPU en reposo | 0 % | 0,0 % | 0,0 % | Cumple |
+| RAM en reposo (huella física) | ≤ 60 MB | 31–32 MB | 33–35 MB | Cumple |
+| Pico de RAM durante el arranque | — | 108–110 MB | 108–112 MB | Transitorio (unos 2 s) |
+| Tiempo hasta el primer fotograma | ≤ 150 ms | sin medir | 168–215 ms | **No cumple** |
+| Binario release (sin `strip`) | ≤ 15 MB | 7,1 MB | 7,0 MB | Cumple |
+| Latencia tecla → píxel | ≤ 10 ms | sin medir | sin medir | Pendiente |
+
+El arranque y el pico de memoria vienen de inicializar el dispositivo gráfico (wgpu/Metal), no de
+las fuentes: cargarlas y medirlas tarda menos de 1 ms. Bajarlos exige cambiar la forma de inicializar
+la GPU o el renderizador; queda como decisión abierta (pregunta 7).
+
+Medidas de diseño: redibujado solo ante cambios (daño), scroll acotado y configurable, sin runtime
+asíncrono (hilos + canales), índices (PATH, historial) cargados de forma perezosa, dependencias mínimas.
+
+## 3. Modelo de funcionamiento
+
+### 3.1 Integración con la shell
+
+Al lanzar la shell local se carga un script de integración **sin tocar los dotfiles del usuario**
+(en zsh, mediante un `ZDOTDIR` propio que primero carga la configuración del usuario). El script
+emite marcas que el terminal interpreta:
+
+Una marca es la secuencia `ESC ] 7717 ; <nonce> ; <evento> [; clave=valor]… BEL`, con los valores
+codificados con `%XX`:
+
+| Evento | Significado |
+|---|---|
+| `prompt-start` | La shell va a dibujar el prompt |
+| `command-start;cmd=…` | El usuario ha enviado un comando y va a ejecutarse |
+| `command-end;status=N` | El comando ha terminado, con su código de salida |
+| `context;cwd=…;user=…;host=…;shell=…` | Dónde está la shell: directorio, usuario, host y tipo |
+
+Todas las marcas llevan un **nonce de sesión** de 128 bits generado por el terminal. Una marca sin
+el nonce correcto se ignora, de modo que la salida de un programa (`cat` de un archivo malicioso,
+un servidor remoto) no puede falsificar comandos, códigos de salida ni metadatos. El script guarda
+el nonce en una variable de la shell y lo borra del entorno, así que los programas lanzados desde
+ella no lo heredan. El nonce no protege frente a código local que ya se ejecuta con tu usuario,
+que no es la amenaza que cubre.
+
+Se usa un único formato privado en lugar de OSC 133 y OSC 7 porque esos estándares no tienen dónde
+llevar el nonce. El fin del prompt (`prompt-end`) se añadirá en M3, que es quien lo necesita.
+
+Shells: zsh en la primera versión; bash en M5 (necesario para servidores remotos); fish después.
+
+### 3.2 Dos modos de entrada
+
+- **Modo editor** (entre el fin del prompt y Enter): las teclas las gestiona el editor de Beerminal
+  y no llegan a la shell. Aquí viven historial, autocompletado, resaltado y sugerencias. Al pulsar
+  Enter se envía la línea completa a la shell como pegado delimitado (bracketed paste).
+- **Modo directo** (mientras corre un comando, o si no hay integración): las teclas van tal cual al
+  programa. Contraseñas de `sudo` o `ssh`, REPLs y aplicaciones a pantalla completa nunca pasan por
+  el editor ni por el historial.
+
+El editor se dibuja **en línea, a continuación del prompt del usuario** (se respeta su prompt:
+starship, p10k, etc.), no en una caja fija abajo como Warp. Ver pregunta abierta 1.
+
+Si una shell no emite marcas (servidor sin integrar, `docker exec`, etc.), todo funciona en modo
+directo como un terminal clásico.
+
+### 3.3 Bloques
+
+Cada comando con su salida forma un bloque: comando, directorio, host, inicio, duración, código de
+salida y rango de líneas de salida. Los bloques permiten copiar la salida, relanzar, saltar entre
+comandos y detectar errores. Visualmente son discretos: una marca en el margen, roja si falló.
+
+## 4. Funciones
+
+### 4.1 Emulación de terminal (M0–M1)
+
+- Compatibilidad xterm-256color y color verdadero, pantalla alternativa, ratón, pegado delimitado.
+- Scroll hacia atrás (10 000 líneas por defecto), selección, copiar/pegar, redimensionado.
+- Enlaces: se abren con ⌘+clic; solo esquemas `http`, `https` y `file`.
+- Fuente y tamaño configurables. Sin ligaduras ni imágenes en la primera versión.
+
+### 4.2 Editor de entrada (M3)
+
+- Edición de línea con los atajos habituales de macOS y de readline (⌥←/→, ⌃A/E/K/U/W, etc.).
+- Multilínea con ⇧Enter y continuación automática si hay comillas o bloques sin cerrar.
+- Deshacer/rehacer.
+
+### 4.3 Resaltado de sintaxis al escribir (M3)
+
+Tokenizador propio y ligero (sin tree-sitter), en el núcleo, que se ejecuta en cada pulsación.
+
+| Clase | Ejemplo | Comportamiento |
+|---|---|---|
+| Comando válido | `git` | Color de comando si existe en PATH, alias, función o builtin |
+| Comando desconocido | `gti` | Color de error |
+| Subcomando | `commit` | Solo para comandos con firma conocida |
+| Opción | `-m`, `--all` | |
+| Cadena | `"texto"` | Comilla sin cerrar se marca como error |
+| Variable | `$HOME`, `${x}` | |
+| Operador | `\|`, `&&`, `;`, `>` | |
+| Ruta | `src/main.rs` | Subrayada si existe |
+| Comentario | `# nota` | |
+
+La validez de comandos y rutas se consulta contra cachés (índice del PATH, listado del directorio
+actual) que se actualizan fuera del hilo de interfaz; el resaltado nunca bloquea la escritura.
+
+### 4.4 Historial (M3)
+
+- Cada entrada guarda: comando, usuario, hostname, shell, directorio, código de salida, inicio y duración.
+- **↑/↓** navegan el historial del host actual; si hay texto escrito, filtran por prefijo.
+- **⌃R** abre búsqueda difusa con directorio, código de salida y fecha.
+- **Sugerencia fantasma** de la entrada más reciente que coincide; → la acepta.
+- **Borrado:** una tecla sobre la entrada seleccionada (en ↑/↓ o en ⌃R) la elimina de la base de
+  datos, con opción de eliminarla también del archivo de historial de la shell. Borrado múltiple
+  desde la búsqueda.
+- Importación inicial del `~/.zsh_history` existente (solo el texto del comando).
+- Un comando que empieza por espacio no se guarda.
+- Límite configurable de entradas por host, con purga de las más antiguas.
+
+### 4.5 Autocompletado con Tab (M4)
+
+- Fuentes: comandos (PATH, alias, funciones, builtins), rutas y archivos, variables de entorno,
+  ramas y remotos de git, hosts de `~/.ssh/config` y `known_hosts`, objetivos de `make`, scripts de
+  `package.json`.
+- Un candidato: se completa. Varios: se completa el prefijo común y se muestra un menú navegable.
+- Coincidencia por prefijo y, en su defecto, difusa. Respeta espacios y caracteres escapados.
+- Firmas de opciones y subcomandos para un conjunto pequeño de comandos comunes (git, docker, ssh,
+  cargo, npm, brew, systemctl…), en archivos de datos propios. No se incorporan las especificaciones
+  de Fig por peso.
+- Las fuentes son extensibles mediante un trait del núcleo; cada una vive en su propio archivo.
+
+### 4.6 SSH (M5)
+
+- Se usa el binario `ssh` del sistema. Beerminal no gestiona claves ni contraseñas.
+- Al detectar una sesión `ssh` interactiva se ofrece **integrar** la shell remota: el script de
+  integración se envía por la propia conexión y se evalúa en memoria, sin escribir nada en el
+  servidor. Se pregunta la primera vez por host y se recuerda la respuesta.
+- **Historial por servidor:** la identidad es `usuario@hostname` tal como lo comunica la shell
+  remota, más el tipo de shell. El alias de `~/.ssh/config` se guarda como etiqueta. El historial
+  remoto se almacena solo en local.
+- Autocompletado y resaltado remotos: las consultas (listado de archivos, comandos disponibles) se
+  hacen por la misma conexión, ocultas al usuario y con cachés agresivas. Es la parte técnicamente
+  más delicada; si una consulta tarda, el Tab no bloquea.
+- Paleta de hosts: lista de `~/.ssh/config` más los últimos servidores usados.
+
+### 4.7 Diagnóstico de errores con IA (M6)
+
+**Disparo.** Al terminar un comando con código distinto de cero aparece un aviso discreto con un
+atajo. Bajo demanda por defecto; modo automático opcional. Lista configurable de comandos excluidos
+(`grep`, `diff`, `test`, donde salir con 1 es normal).
+
+**Contexto enviado.** Comando, código de salida, últimas N líneas de salida (límite de tamaño),
+directorio, sistema, shell, rama de git y los últimos comandos del bloque. Antes de enviar se
+aplica la redacción de secretos (4.8). La primera vez se pide consentimiento y siempre se puede
+desplegar el contenido exacto que se va a enviar.
+
+**Respuesta.** Estructurada y validada contra un esquema estricto: explicación breve y, como
+máximo, una acción propuesta.
+
+| Acción | Comportamiento |
+|---|---|
+| Comando | Se inserta en el editor. El usuario pulsa Enter. Nunca se ejecuta solo. |
+| Parche de archivo | Se muestra el diff. Una tecla lo aplica; otra lo deshace. |
+
+Reglas del parche de archivo:
+
+- La ruta se canoniza (resolviendo enlaces simbólicos) y debe quedar bajo el directorio actual.
+- Solo archivos de texto existentes y por debajo de un tamaño máximo.
+- Se comprueba que el archivo no ha cambiado desde que se leyó (hash).
+- Escritura atómica (temporal + renombrado), conservando permisos, con copia de seguridad para deshacer.
+- En sesiones SSH no hay parches de archivo, solo comandos propuestos.
+
+Los comandos propuestos que coinciden con patrones destructivos (`rm -rf`, `sudo`, `dd`, `mkfs`,
+`curl … | sh`, redirecciones sobre dispositivos) se marcan con una advertencia visible.
+
+**Proveedores.** Trait `AiProvider` en el núcleo con tres adaptadores: API de Anthropic, endpoint
+compatible con OpenAI y Ollama local. Proveedor, modelo y prompt de sistema son configurables. Los
+detalles de cada API se verifican contra su documentación al implementar M6.
+
+No es un agente: una petición, una respuesta, sin bucle ni herramientas.
+
+### 4.8 Redacción de secretos (M3, usada en M6)
+
+Patrones para claves de API, tokens, claves privadas, contraseñas en URLs y variables tipo
+`*_TOKEN=`. Se aplica en tres puntos: antes de guardar en el historial (configurable), antes de
+enviar a la IA (siempre) y opcionalmente en pantalla.
+
+### 4.9 Temas (M1, ampliado en M3)
+
+- Un tema es un archivo TOML en `~/.config/beerminal/themes/` con: 16 colores ANSI, fondo, texto,
+  cursor, selección, colores de interfaz (pestañas, menús, marcas de bloque) y colores del
+  resaltado de sintaxis.
+- Temas incluidos: uno oscuro y uno claro propios, más dos o tres populares.
+- Opción de seguir el modo claro/oscuro del sistema con un tema para cada uno.
+- Cambio de tema en caliente desde la paleta. Los archivos se recargan al recuperar el foco, sin
+  vigilante de archivos permanente.
+- Un tema inválido no rompe el arranque: se informa del error y se usa el tema por defecto.
+- Importador de temas de Alacritty/iTerm: posterior a la primera versión.
+
+### 4.10 Interfaz y extras (M7)
+
+Pestañas, paneles divididos, búsqueda en la salida, paleta de comandos, notificación al terminar un
+comando largo con la ventana en segundo plano, corrección de erratas sin IA (`git psuh`), snippets
+con parámetros en un archivo local y restauración de pestañas y directorios al reabrir.
+
+## 5. Arquitectura
+
+### 5.1 Capas
+
+Workspace de Cargo. La regla de dependencia se impone con los límites entre crates: las flechas
+solo apuntan hacia dentro.
+
+```
+            ┌──────────────────────────────────────────┐
+            │ beerminal (binario): composición y arranque│
+            └──────────────────────────────────────────┘
+                 │          │          │          │
+            ┌────────┐ ┌────────┐ ┌────────┐ ┌────────┐
+            │   ui   │ │  term  │ │ infra  │ │   ai   │   adaptadores
+            └────────┘ └────────┘ └────────┘ └────────┘
+                 │          │          │          │
+            ┌──────────────────────────────────────────┐
+            │ core: dominio puro y puertos (traits)      │
+            └──────────────────────────────────────────┘
+```
+
+| Crate | Responsabilidad | Dependencias externas principales |
+|---|---|---|
+| `beerminal-core` | Dominio: bloques, sesiones, historial, editor de línea, resaltado, motor de completado, redacción, temas, propuestas de IA y su validación. Define los puertos. Sin E/S. | Ninguna relevante (`thiserror`, `serde`) |
+| `beerminal-term` | PTY, emulación (`alacritty_terminal`), filtro de marcas de integración, scripts de shell | `alacritty_terminal` |
+| `beerminal-infra` | SQLite, sistema de archivos, índice del PATH, fuentes de completado, configuración, llavero | `rusqlite`, `toml`, `security-framework` |
+| `beerminal-ai` | Clientes HTTP de los proveedores | `ureq` (con rustls), `serde_json` |
+| `beerminal-ui` | Ventana, renderizado, entrada de teclado y ratón, menús | `winit`, `wgpu`, `glyphon` |
+| `beerminal` | Punto de entrada: construye los adaptadores y los inyecta | — |
+
+### 5.2 Puertos del núcleo
+
+`HistoryStore`, `FileSystem`, `CommandCatalog`, `CompletionSource`, `AiProvider`, `SecretStore`,
+`Clock`. El núcleo se prueba con implementaciones falsas en memoria; ningún test del núcleo toca
+disco, red ni reloj real.
+
+### 5.3 Estructura del núcleo
+
+```
+beerminal-core/src/
+  session/      identidad de host, sesión, estado
+  block/        bloque, estado, código de salida
+  history/      entrada, filtro por host, búsqueda, sugerencia
+  input/        búfer de línea, cursor, operaciones de edición, deshacer
+  highlight/    tokenizador, clases de token, clasificador
+  completion/   motor, candidato, ranking, trait de fuente
+  redaction/    patrones y redactor
+  diagnosis/    contexto de error, propuesta, validación de parches, patrones destructivos
+  theme/        modelo de tema, color, validación
+  ports/        un archivo por trait
+```
+
+### 5.4 Concurrencia
+
+Sin runtime asíncrono. Hilo principal para interfaz; un hilo lector por PTY; un grupo pequeño de
+hilos para trabajo bloqueante (SQLite, disco, red). Comunicación por canales; el hilo principal se
+despierta solo cuando hay algo que dibujar.
+
+## 6. Normas de código
+
+- **Archivos concretos:** un concepto por archivo; referencia de 200–300 líneas como máximo. Si
+  crece, se divide.
+- **Funciones cortas** con un único propósito y nombre que lo describa; sin parámetros booleanos
+  ambiguos (se usan enums).
+- **Tipos con significado:** `HostName`, `ExitCode`, `SessionNonce`, `CanonicalPath` en lugar de
+  `String`/`i32`/`PathBuf` sueltos. Los estados inválidos no deben poder representarse.
+- **Errores:** `Result` con tipos de error propios por crate. Prohibido `unwrap`, `expect` y
+  `panic!` fuera de tests (lints de clippy en modo `deny`).
+- **`unsafe`:** `#![forbid(unsafe_code)]` en `core`, `infra` y `ai`. En `term` y `ui`, solo si una
+  API de plataforma lo exige, aislado en un módulo y con comentario que justifique la invariante.
+- **Dependencias:** cada una nueva se justifica. `Cargo.lock` versionado, `cargo-deny` (licencias y
+  fuentes) y `cargo-audit` en el script de verificación.
+- **Tests:** unitarios en el núcleo para toda la lógica; tests de tabla para tokenizador, redactor y
+  validación de parches; tests de integración con una PTY real para las marcas de shell.
+- **Verificación única:** `script/check` ejecuta `fmt`, `clippy`, tests, `deny` y `audit`.
+- **Idioma:** código, identificadores y comentarios en inglés; documentación de usuario en español.
+
+## 7. Seguridad
+
+| Riesgo | Mitigación |
+|---|---|
+| Salida de un programa que falsifica marcas de integración | Nonce de sesión en todas las marcas |
+| Secuencias de escape peligrosas | Escritura del portapapeles (OSC 52) pide confirmación; lectura desactivada; consultas que devuelven el título u otros datos al programa, desactivadas |
+| Pegado malicioso | Pegado delimitado; aviso si el texto pegado tiene varias líneas o caracteres de control |
+| Fuga de secretos a la IA | Redacción obligatoria, vista previa del envío, consentimiento inicial, límite de tamaño |
+| Respuesta de la IA manipulada por la salida del terminal | La respuesta es dato no fiable: esquema estricto, ninguna acción sin confirmación, aviso en comandos destructivos |
+| Parche que escribe fuera del proyecto | Canonización de ruta, confinamiento al directorio actual, comprobación de hash, escritura atómica y copia de seguridad |
+| Claves de API en disco | Se guardan en el llavero de macOS; nunca en el archivo de configuración ni en logs |
+| Historial legible por terceros | Base de datos con permisos `0600` en directorio `0700`; redacción opcional al guardar; comandos con espacio inicial no se guardan |
+| Contraseñas capturadas | El modo directo nunca registra teclas; solo se guarda lo enviado desde el modo editor |
+| Integración remota no deseada | Consentimiento por host; el script no escribe en el servidor |
+| Cadena de suministro | Dependencias mínimas y auditadas, lockfile versionado |
+| Tráfico de red inesperado | Las únicas conexiones salientes son al proveedor de IA configurado. Sin telemetría ni actualización automática en la primera versión |
+
+Los logs nunca contienen comandos, salida ni claves; solo eventos y errores internos.
+
+## 8. Configuración y datos
+
+| Qué | Dónde |
+|---|---|
+| Configuración | `~/.config/beerminal/config.toml` |
+| Temas del usuario | `~/.config/beerminal/themes/*.toml` |
+| Snippets | `~/.config/beerminal/snippets.toml` |
+| Historial y estado | `~/Library/Application Support/beerminal/beerminal.db` |
+| Claves de API | Llavero de macOS |
+
+Una configuración inválida no impide arrancar: se usa el valor por defecto de la clave afectada y
+se muestra el error.
+
+## 9. Hitos
+
+Cada hito termina con algo usable y con las mediciones del apartado 2 repetidas.
+
+| Hito | Contenido | Hecho cuando |
+|---|---|---|
+| M0 | Workspace, lints, `script/check`, ventana que muestra una shell | Se puede usar `ls` y `vim`; presupuesto de recursos medido |
+| M1 | Terminal clásico completo, configuración, temas | Sirve como terminal diario sin extras |
+| M2 | Integración zsh, nonce, bloques, códigos de salida | Los bloques se delimitan bien y las marcas falsas se ignoran |
+| M3 | Editor de entrada, resaltado, historial, sugerencia fantasma, redacción | Historial navegable y borrable; resaltado sin retardo perceptible |
+| M4 | Autocompletado con Tab | Comandos, rutas, git y hosts SSH se completan |
+| M5 | Integración bash, SSH, historial por servidor | Historial separado por servidor; Tab funciona en remoto |
+| M6 | Diagnóstico de errores con IA | Comando propuesto y parche con deshacer, en local |
+| M7 | Pestañas, paneles, búsqueda, paleta, notificaciones, erratas, snippets, restauración | — |
+
+## 9 bis. Desviaciones respecto a esta especificación
+
+- **Consultas de color:** los programas que preguntan el color de fondo o de texto (vim lo hace al
+  arrancar) reciben respuesta con los colores del tema. Sigue sin responderse a consultas de tamaño
+  de ventana ni al portapapeles.
+- **Aviso de pegado:** se pregunta si el texto tiene algún salto de línea (también uno solo al
+  final) o caracteres de control. Se desactiva con `paste.confirm = false`.
+- **Recarga de configuración:** al recuperar el foco se recargan `config.toml` y el tema en uso.
+  `scrollback.lines` y `shell.program` solo afectan a sesiones nuevas.
+- **Rectángulos:** fondos, subrayados y cursores se dibujan como glifos personalizados de glyphon,
+  sin una segunda tubería gráfica.
+- **Texto en rejilla:** el tamaño de fuente se ajusta ligeramente (como mucho un 6 %) para que el
+  ancho de cada carácter sea un número entero de píxeles. Emojis y símbolos de fuentes de reserva
+  se colocan en su celda de forma independiente.
+- **Bucle de E/S propio (M2):** el terminal lee la PTY con su propio hilo en lugar del de
+  `alacritty_terminal`, para separar las marcas de la shell antes de que lleguen al emulador.
+- **Posición de los bloques (M2):** se sigue línea a línea de forma exacta, también con el historial
+  de pantalla lleno. Se pierde (las marcas del margen desaparecen, los datos del bloque no) al
+  redimensionar la ventana, con `scrollback.lines = 0` y en comandos lanzados en pantalla alternativa.
+- **Integración solo en zsh (M2):** otras shells funcionan como terminal clásico. Se desactiva con
+  `shell.integration = false`. Los scripts se instalan en
+  `~/Library/Application Support/beerminal/shell/zsh`, con permisos solo para el usuario.
+- **Editor de entrada (M3):** se activa cuando zsh avisa de que el prompt está dibujado (marca
+  `prompt-end`, emitida desde un gancho `line-init` de zle). Las teclas que el editor no maneja
+  (Tab, Esc, teclas de función, combinaciones con Control no reconocidas) entregan la línea al
+  editor de zsh, con el cursor en la misma posición; así sigue funcionando el autocompletado de
+  zsh hasta M4. Lo que se teclea mientras un comando está en marcha va a la shell, no al editor.
+- **Historial (M3):** se graba lo que la shell dice haber ejecutado (no lo que se tecleó), con su
+  código de salida. `⌘⌫` sobre una entrada (navegando con ↑/↓ o en la búsqueda) la borra de la
+  base de datos con sobrescritura (`secure_delete`). **No** se borra del `~/.zsh_history`: zsh
+  mantiene su historial en memoria y lo reescribiría. La búsqueda es por palabras (todas deben
+  aparecer, en cualquier orden), no difusa carácter a carácter.
+- **Nombres de comandos (M3):** en lugar de explorar el PATH, zsh envía sus alias, funciones,
+  builtins y programas conocidos cuando cambian. Sirve igual en servidores remotos.
+- **Rutas existentes (M3):** la comprobación se hace en el hilo de interfaz, una vez por palabra
+  y prompt, no en segundo plano. Un volumen de red colgado podría bloquear la escritura.
+- **Redacción (M3):** se aplica al guardar en el historial (`history.redact`). Es una red de
+  seguridad por formas conocidas; no reconoce cualquier secreto. No hay redacción en pantalla.
+- **Repetición de teclas (M3):** al arrancar como aplicación se desactiva para Beerminal el
+  selector de acentos de macOS al mantener pulsada una tecla; tiene efecto desde el siguiente arranque.
+- **Tecleo sintético (M3):** con pulsaciones inyectadas por automatización a máxima velocidad solo
+  llega a la aplicación una parte. Con un teclado real, tecleando rápido, no se pierde nada
+  (comprobado por el usuario el 2026-11-30). Se considera un efecto de la automatización.
+- **Autocompletado (M4):** el motor y cada fuente viven en `beerminal-core/src/completion`; las
+  fuentes leen archivos a través del puerto `FileSystem`, sin lanzar procesos (las ramas de git
+  se leen de `.git/refs` y `packed-refs`). Tab con un candidato lo completa; con varios escribe
+  la parte común y abre un menú. Sin ningún candidato, Tab pasa la línea al autocompletado de zsh.
+- **Firmas (M4):** tabla en código (`signature_data.rs`) para git, docker/podman, cargo, npm/pnpm,
+  brew, ssh, scp/sftp/rsync, cd, make, yarn y which/man. No conoce qué opciones llevan valor, así
+  que tras una (`git -C ruta …`) puede confundir el valor con el subcomando. `systemctl` no se
+  incluye (no existe en macOS).
+- **Límites del autocompletado (M4):** la consulta de archivos se hace en el hilo de interfaz al
+  pulsar Tab; solo funciona en la shell local (en servidores llegará con M5); la coincidencia es
+  por prefijo, luego sin distinguir mayúsculas y, por último, por letras en orden.
+- **Pendiente de M1:** campana, importador de temas, paleta para cambiar de tema, subrayado de
+  enlaces al pasar el ratón, desplazamiento automático al seleccionar más allá del borde.
+- **Mensajes:** los avisos de configuración mezclan español con el detalle del error en inglés.
+
+## 10. Preguntas abiertas
+
+1. **Posición del editor:** en línea tras tu prompt (propuesta) o caja fija abajo como Warp.
+2. **Proveedor y modelo de IA por defecto.**
+3. **Licencia del proyecto** (propuesta: MIT; todo el código es propio, sin copiar de Warp).
+4. **Compatibilidad:** versión mínima de macOS y si se soporta Intel además de Apple Silicon.
+5. **Redacción en el historial:** activada por defecto (propuesta) o solo al enviar a la IA.
+7. **Arranque:** el primer fotograma tarda 168–215 ms frente al objetivo de 150 ms. Aceptarlo, o
+   dedicar un hito a un renderizador más directo sobre Metal.
+6. **Orden de M7:** si las pestañas y paneles deben adelantarse a M1–M2 para poder usarlo a diario antes.

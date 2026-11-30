@@ -1,0 +1,57 @@
+//! What the interface needs from the outside world.
+
+use beerminal_core::config::Config;
+use std::path::PathBuf;
+
+use beerminal_core::ports::{
+    Clipboard, EventSink, FileSystem, HistoryStore, SessionError, SettingsSource, TerminalSession,
+    UrlOpener,
+};
+use beerminal_core::screen::{CellPixels, GridSize};
+use beerminal_core::theme::Palette;
+
+/// Everything a session factory needs to start a session for a window.
+pub struct SessionRequest {
+    pub grid: GridSize,
+    pub cell: CellPixels,
+    pub config: Config,
+    pub palette: Palette,
+    pub sink: EventSink,
+}
+
+/// Creates the session once the window knows how big its grid is.
+pub type SessionFactory =
+    Box<dyn FnOnce(SessionRequest) -> Result<Box<dyn TerminalSession>, SessionError>>;
+
+/// Opens the history storage once the configuration is known.
+pub type HistoryFactory = Box<dyn FnOnce(&Config) -> Box<dyn HistoryStore>>;
+
+/// Adapters injected by the application's composition root.
+pub struct Services {
+    pub settings: Box<dyn SettingsSource>,
+    pub clipboard: Box<dyn Clipboard>,
+    pub opener: Box<dyn UrlOpener>,
+    pub files: Box<dyn FileSystem>,
+    /// The user's home directory, to resolve `~` in paths.
+    pub home: Option<PathBuf>,
+    pub history_factory: HistoryFactory,
+    pub session_factory: SessionFactory,
+    /// Called once, right after the first frame reaches the screen.
+    pub on_first_frame: Option<Box<dyn FnOnce()>>,
+}
+
+impl std::fmt::Debug for SessionRequest {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("SessionRequest")
+            .field("grid", &self.grid)
+            .field("cell", &self.cell)
+            .finish_non_exhaustive()
+    }
+}
+
+impl std::fmt::Debug for Services {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.debug_struct("Services").finish_non_exhaustive()
+    }
+}

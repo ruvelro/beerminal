@@ -1,0 +1,100 @@
+//! The effective configuration.
+
+use crate::theme::{Appearance, ThemeName, DEFAULT_DARK_THEME, DEFAULT_LIGHT_THEME};
+
+/// Every user-tunable setting, always holding a valid value.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Config {
+    pub font_family: String,
+    /// Font size in logical points.
+    pub font_size: f32,
+    /// Space between the window edge and the grid, in logical points.
+    pub padding: f32,
+    pub scrollback_lines: usize,
+    /// Theme used when the system appearance is not followed.
+    pub theme: ThemeName,
+    pub follow_system_appearance: bool,
+    pub dark_theme: ThemeName,
+    pub light_theme: ThemeName,
+    /// Ask before pasting text with several lines or control characters.
+    pub confirm_paste: bool,
+    /// Shell to run instead of the user's login shell (absolute path).
+    pub shell: Option<String>,
+    /// Load Beerminal's shell integration (command blocks, exit codes).
+    pub shell_integration: bool,
+    /// Edit the command line in Beerminal (history, highlighting) instead of in the shell.
+    pub editor: bool,
+    /// Mask secrets in commands before saving them to the history.
+    pub redact_history: bool,
+    /// How many commands to keep per host.
+    pub history_entries: usize,
+}
+
+impl Config {
+    pub const MIN_FONT_SIZE: f32 = 6.0;
+    pub const MAX_FONT_SIZE: f32 = 72.0;
+    pub const MAX_PADDING: f32 = 64.0;
+    pub const MAX_SCROLLBACK_LINES: usize = 100_000;
+    pub const MAX_HISTORY_ENTRIES: usize = 1_000_000;
+
+    /// Name of the theme to show for the given system appearance.
+    #[must_use]
+    pub fn theme_for(&self, appearance: Appearance) -> &ThemeName {
+        match (self.follow_system_appearance, appearance) {
+            (false, _) => &self.theme,
+            (true, Appearance::Dark) => &self.dark_theme,
+            (true, Appearance::Light) => &self.light_theme,
+        }
+    }
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            font_family: "Menlo".to_owned(),
+            font_size: 13.0,
+            padding: 6.0,
+            scrollback_lines: 10_000,
+            theme: ThemeName::from_builtin(DEFAULT_DARK_THEME),
+            follow_system_appearance: false,
+            dark_theme: ThemeName::from_builtin(DEFAULT_DARK_THEME),
+            light_theme: ThemeName::from_builtin(DEFAULT_LIGHT_THEME),
+            confirm_paste: true,
+            shell: None,
+            shell_integration: true,
+            editor: true,
+            redact_history: true,
+            history_entries: 20_000,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn defaults_use_the_builtin_theme_names() {
+        let config = Config::default();
+        assert_eq!(config.theme.as_str(), DEFAULT_DARK_THEME);
+        assert_eq!(config.light_theme.as_str(), DEFAULT_LIGHT_THEME);
+    }
+
+    #[test]
+    fn appearance_only_matters_when_following_the_system() {
+        let mut config = Config::default();
+        assert_eq!(
+            config.theme_for(Appearance::Light).as_str(),
+            DEFAULT_DARK_THEME
+        );
+        config.follow_system_appearance = true;
+        assert_eq!(
+            config.theme_for(Appearance::Light).as_str(),
+            DEFAULT_LIGHT_THEME
+        );
+        assert_eq!(
+            config.theme_for(Appearance::Dark).as_str(),
+            DEFAULT_DARK_THEME
+        );
+    }
+}

@@ -1,0 +1,20 @@
+# Beerminal shell integration bootstrap.
+#
+# Beerminal starts zsh with ZDOTDIR pointing at the directory of this file so
+# that it runs first, without touching your own dotfiles. It restores your
+# ZDOTDIR, loads your .zshenv as zsh would have, and then loads the integration.
+
+if [[ -n "${BEERMINAL_USER_ZDOTDIR+set}" ]]; then
+    export ZDOTDIR="$BEERMINAL_USER_ZDOTDIR"
+    unset BEERMINAL_USER_ZDOTDIR
+else
+    unset ZDOTDIR
+fi
+
+if [[ -f "${ZDOTDIR:-$HOME}/.zshenv" ]]; then
+    builtin source "${ZDOTDIR:-$HOME}/.zshenv"
+fi
+
+if [[ -o interactive && -r "${BEERMINAL_ZSH_INTEGRATION:-}" ]]; then
+    builtin source "$BEERMINAL_ZSH_INTEGRATION"
+fi

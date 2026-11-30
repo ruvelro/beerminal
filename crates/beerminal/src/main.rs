@@ -1,0 +1,118 @@
+//! Beerminal entry point: builds the adapters and hands them to the interface.
+
+#![forbid(unsafe_code)]
+
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+use std::time::Instant;
+
+use beerminal_core::ports::{HistoryStore, NoHistory, TerminalSession};
+use beerminal_infra::{
+    enable_key_repeat, install_files, ConfigPaths, DataPaths, FileSettings, LocalFileSystem,
+    SqliteHistory, SystemClipboard, SystemOpener,
+};
+use beerminal_term::{
+    integration_files, IntegrationPaths, PtySession, SessionOptions, ShellCommand,
+};
+use beerminal_ui::{HistoryFactory, Services, SessionFactory};
+
+/// When set, the time from launch to the first frame is printed to stderr.
+const TRACE_VARIABLE: &str = "BEERMINAL_TRACE";
+/// Overrides the configuration directory (default: `~/.config/beerminal`).
+const CONFIG_DIR_VARIABLE: &str = "BEERMINAL_CONFIG_DIR";
+
+fn main() -> ExitCode {
+    let started = Instant::now();
+    // Set by macOS when launched as an application bundle.
+    if let Ok(bundle_id) = std::env::var("__CFBundleIdentifier") {
+        enable_key_repeat(&bundle_id);
+    }
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    let login_shell = std::env::var("SHELL").ok();
+    let config_paths = config_paths(home.as_deref());
+
+    let integration = install_integration(home.as_deref());
+    let history_factory = history_factory(home.as_deref());
+    let ui_home = home.clone();
+
+    let session_factory: SessionFactory = Box::new(move |request| {
+        let shell = ShellCommand::login(request.config.shell.clone().or(login_shell), home);
+        let options = SessionOptions {
+            scrollback_lines: request.config.scrollback_lines,
+            palette: request.palette,
+            integration: integration.filter(|_| request.config.shell_integration),
+        };
+        let session = PtySession::spawn(shell, request.grid, request.cell, options, request.sink)?;
+        Ok(Box::new(session) as Box<dyn TerminalSession>)
+    });
+
+    let services = Services {
+        settings: Box::new(FileSettings::new(config_paths)),
+        clipboard: Box::new(SystemClipboard::new()),
+        opener: Box::new(SystemOpener),
+        files: Box::new(LocalFileSystem),
+        home: ui_home,
+        history_factory,
+        session_factory,
+        on_first_frame: trace_first_frame(started),
+    };
+
+    match beerminal_ui::run(services) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("beerminal: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// Opens the history database; without it the terminal works, with a
+/// history that lasts only for the session, or none at all.
+fn history_factory(home: Option<&Path>) -> HistoryFactory {
+    let database = home.map(|home| DataPaths::under_home(home).history_db);
+    Box::new(move |config| {
+        let limit = config.history_entries;
+        let opened = match &database {
+            Some(path) => SqliteHistory::open(path, limit),
+            None => SqliteHistory::in_memory(limit),
+        };
+        match opened.or_else(|error| {
+            eprintln!("beerminal: history will not be saved: {error}");
+            SqliteHistory::in_memory(limit)
+        }) {
+            Ok(store) => Box::new(store) as Box<dyn HistoryStore>,
+            Err(_) => Box::new(NoHistory),
+        }
+    })
+}
+
+/// Writes the shell integration scripts to the user's data directory.
+/// If that fails the terminal still works, just without integration.
+fn install_integration(home: Option<&Path>) -> Option<IntegrationPaths> {
+    let directory = DataPaths::under_home(home?).zsh_integration_dir;
+    if let Err(error) = install_files(&directory, &integration_files()) {
+        eprintln!("beerminal: shell integration disabled: {error}");
+        return None;
+    }
+    Some(IntegrationPaths {
+        directory,
+        user_zdotdir: std::env::var("ZDOTDIR").ok(),
+    })
+}
+
+fn config_paths(home: Option<&Path>) -> ConfigPaths {
+    match std::env::var_os(CONFIG_DIR_VARIABLE) {
+        Some(dir) => ConfigPaths::in_dir(Path::new(&dir)),
+        None => ConfigPaths::under_home(home.unwrap_or(Path::new("/"))),
+    }
+}
+
+fn trace_first_frame(started: Instant) -> Option<Box<dyn FnOnce()>> {
+    std::env::var_os(TRACE_VARIABLE)?;
+    Some(Box::new(move || {
+        eprintln!(
+            "beerminal: first frame after {} ms",
+            started.elapsed().as_millis()
+        );
+    }))
+}

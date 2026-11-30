@@ -1,0 +1,43 @@
+#!/bin/sh
+# Single verification entry point: formatting, lints, tests and dependency audits.
+set -eu
+
+cd "$(dirname "$0")/.."
+
+# Homebrew's rustup does not put cargo on PATH; fall back to the active toolchain.
+if ! command -v cargo >/dev/null 2>&1; then
+    toolchain_cargo="$(rustup which cargo)"
+    PATH="$(dirname "$toolchain_cargo"):$PATH"
+    export PATH
+fi
+
+step() {
+    printf '\n==> %s\n' "$1"
+}
+
+step "format"
+cargo fmt --all -- --check
+
+step "clippy"
+cargo clippy --workspace --all-targets -- -D warnings
+
+step "tests"
+cargo test --workspace
+
+missing=""
+for tool in deny audit; do
+    if cargo "$tool" --version >/dev/null 2>&1; then
+        step "cargo $tool"
+        if [ "$tool" = deny ]; then cargo deny check; else cargo audit; fi
+    else
+        missing="$missing cargo-$tool"
+    fi
+done
+
+if [ -n "$missing" ]; then
+    printf '\nNOT RUN (not installed):%s\n' "$missing"
+    printf 'Install with: cargo install --locked%s\n' "$missing"
+    exit 2
+fi
+
+printf '\nAll checks passed.\n'

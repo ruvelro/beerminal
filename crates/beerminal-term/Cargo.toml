@@ -1,0 +1,16 @@
+[package]
+name = "beerminal-term"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+beerminal-core.workspace = true
+thiserror.workspace = true
+alacritty_terminal = "0.26"
+rustix = { version = "1", features = ["event", "fs"] }
