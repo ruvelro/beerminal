@@ -17,11 +17,12 @@ impl Running {
             ShellEvent::RemoteRequested { destination } => {
                 return self.remote_requested(destination)
             }
-            ShellEvent::CommandStarted(_) => self.assistant.command_started(),
+            ShellEvent::PromptReady(context) => self.tab.note_context(context),
+            ShellEvent::CommandStarted(_) => self.tab.assistant.command_started(),
             ShellEvent::CommandFinished(block) => self.command_finished(block)?,
             _ => {}
         }
-        self.prompt.shell_event(event, self.settings.config.editor);
+        self.tab.prompt.shell_event(event, self.settings.config.editor);
         self.show_prompt_problem();
         self.request_redraw();
         Ok(())
@@ -36,10 +37,11 @@ impl Running {
             RemotePolicy::Ask => self.remote_hosts.decision(destination),
         };
         match decided {
-            Some(integrate) => self.session.answer_remote(integrate)?,
+            Some(integrate) => self.tab.session.answer_remote(integrate)?,
             None => {
                 let question = Question::IntegrateRemote(destination.to_owned());
-                self.notice = Some(Notice::ask(integrate_remote_question(destination), question));
+                self.tab.notice =
+                    Some(Notice::ask(integrate_remote_question(destination), question));
                 self.request_redraw();
             }
         }
@@ -48,8 +50,7 @@ impl Running {
 
     /// Text that did not come from a key press (composed characters).
     pub(crate) fn text_input(&mut self, text: String) -> Result<(), UiError> {
-        if self.prompt.insert_text(&text) {
-            self.request_redraw();
+        if self.palette_text(&text) || self.find_text(&text) || self.paste_into_editor(&text) {
             return Ok(());
         }
         self.send(text.into_bytes())
@@ -58,7 +59,7 @@ impl Running {
     /// Inserts pasted text into the line being edited. Returns `false` when
     /// no line is being edited and the paste must go to the program.
     pub(super) fn paste_into_editor(&mut self, text: &str) -> bool {
-        let inserted = self.prompt.insert_text(text);
+        let inserted = self.tab.prompt.insert_text(text);
         if inserted {
             self.request_redraw();
         }
@@ -67,24 +68,24 @@ impl Running {
 
     /// Lets the prompt handle a key. Returns `false` when the key must go to the program.
     pub(super) fn editing_key(&mut self, press: &KeyPress) -> Result<bool, UiError> {
-        match self.prompt.key(press, self.session.as_ref(), self.snapshot.modes)? {
+        match self.tab.prompt.key(press, self.tab.session.as_ref(), self.tab.snapshot.modes)? {
             KeyResult::NotEditing => return Ok(false),
             KeyResult::Edited => {
-                self.session.scroll(ScrollRequest::Bottom);
+                self.tab.session.scroll(ScrollRequest::Bottom);
                 self.request_redraw();
             }
             // No redraw: the shell's echo of the line arrives next and
             // replaces the edited text without a flicker.
             KeyResult::SentToShell => {}
         }
-        self.prompt.send_queries(self.session.as_ref())?;
+        self.tab.prompt.send_queries(self.tab.session.as_ref())?;
         self.show_prompt_problem();
         Ok(true)
     }
 
     fn show_prompt_problem(&mut self) {
-        if let Some(error) = self.prompt.take_problem() {
-            self.notice = Some(Notice::info(history_problem(&error)));
+        if let Some(error) = self.tab.prompt.take_problem() {
+            self.tab.notice = Some(Notice::info(history_problem(&error)));
             self.request_redraw();
         }
     }

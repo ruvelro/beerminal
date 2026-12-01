@@ -12,12 +12,13 @@ impl Running {
         let Some(text) = self.clipboard.read_text() else {
             return Ok(());
         };
-        if self.paste_into_editor(&text) {
+        if self.palette_text(&text) || self.find_text(&text) || self.paste_into_editor(&text) {
             return Ok(());
         }
         match paste_risk(&text).filter(|_| self.settings.config.confirm_paste) {
             Some(risk) => {
-                self.notice = Some(Notice::ask(paste_confirmation(risk), Question::Paste(text)));
+                self.tab.notice =
+                    Some(Notice::ask(paste_confirmation(risk), Question::Paste(text)));
                 self.request_redraw();
                 Ok(())
             }
@@ -26,7 +27,7 @@ impl Running {
     }
 
     pub(super) fn send_paste(&mut self, text: &str) -> Result<(), UiError> {
-        let bracketed = self.snapshot.modes.bracketed_paste;
+        let bracketed = self.tab.snapshot.modes.bracketed_paste;
         self.send(encode_paste(text, bracketed))
     }
 }

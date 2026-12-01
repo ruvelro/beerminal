@@ -29,7 +29,13 @@ impl Running {
             return Ok(false);
         };
 
-        if self.notice.is_some() && self.answer_notice(&press)? {
+        if self.tab.notice.is_some() && self.answer_notice(&press)? {
+            return Ok(false);
+        }
+        if let Some(close) = self.palette_key(&press)? {
+            return Ok(close);
+        }
+        if self.find_key(&press) {
             return Ok(false);
         }
         if self.assistant_key(&press)? {
@@ -45,37 +51,38 @@ impl Running {
         if self.editing_key(&press)? {
             return Ok(false);
         }
-        if let Some(bytes) = encode_key(&press, self.snapshot.modes) {
+        if let Some(bytes) = encode_key(&press, self.tab.snapshot.modes) {
             self.send(bytes)?;
         }
         Ok(false)
     }
 
-    fn run_command(&mut self, command: AppCommand) -> Result<bool, UiError> {
+    pub(super) fn run_command(&mut self, command: AppCommand) -> Result<bool, UiError> {
         match command {
             AppCommand::Copy => self.copy_selection(),
             AppCommand::Paste => self.paste()?,
-            AppCommand::CloseWindow => return Ok(true),
+            AppCommand::CloseWindow => return self.close_active_tab(),
             AppCommand::ZoomIn => self.zoom(Some(1))?,
             AppCommand::ZoomOut => self.zoom(Some(-1))?,
             AppCommand::ZoomReset => self.zoom(None)?,
             AppCommand::Diagnose => self.diagnose()?,
             AppCommand::UndoPatch => self.undo_patch()?,
-            // Tabs are not connected to the window yet (M7 in progress).
-            AppCommand::NewTab
-            | AppCommand::NextTab
-            | AppCommand::PreviousTab
-            | AppCommand::SelectTab(_) => {}
+            AppCommand::NewTab => self.new_tab()?,
+            AppCommand::Find => self.open_find(),
+            AppCommand::Palette => self.open_palette(),
+            AppCommand::NextTab => self.cycle_tab(1)?,
+            AppCommand::PreviousTab => self.cycle_tab(-1)?,
+            AppCommand::SelectTab(number) => self.select_tab(usize::from(number) - 1)?,
         }
         Ok(false)
     }
 
     fn copy_selection(&mut self) {
-        let Some(text) = self.session.selection_text() else {
+        let Some(text) = self.tab.session.selection_text() else {
             return;
         };
         if self.clipboard.write_text(&text).is_err() {
-            self.notice = Some(Notice::info(CLIPBOARD_FAILED.to_owned()));
+            self.tab.notice = Some(Notice::info(CLIPBOARD_FAILED.to_owned()));
             self.request_redraw();
         }
     }
@@ -89,6 +96,12 @@ fn scrollback_shortcut(key: Key, modifiers: Modifiers) -> Option<ScrollRequest> 
         Key::Named(NamedKey::PageDown) if shift_only => Some(ScrollRequest::PageDown),
         _ => None,
     }
+}
+
+/// The text `press` types, if it is ordinary typing rather than a shortcut.
+pub(super) fn typed_text(press: &KeyPress) -> Option<&str> {
+    let shortcut = press.modifiers.command || press.modifiers.control;
+    press.text.as_deref().filter(|text| !shortcut && !text.chars().any(char::is_control))
 }
 
 /// Whether `press` is a plain Enter or Escape, the keys that answer a question.

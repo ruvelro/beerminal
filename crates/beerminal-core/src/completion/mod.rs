@@ -22,3 +22,4 @@ pub use engine::{complete, Completion};
 pub use environment::Environment;
 pub use menu::{CompletionMenu, Edit, MenuAction, MenuOutcome};
 pub use request::{Request, WordPosition};
+pub use signatures::subcommand_names;

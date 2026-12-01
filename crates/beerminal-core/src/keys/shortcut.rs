@@ -12,6 +12,10 @@ pub enum AppCommand {
     ZoomOut,
     ZoomReset,
     NewTab,
+    /// Search the output of the terminal.
+    Find,
+    /// Open the command palette.
+    Palette,
     NextTab,
     PreviousTab,
     /// Switch to the tab with this number, counting from 1.
@@ -49,6 +53,8 @@ pub fn app_command(press: &KeyPress) -> Option<AppCommand> {
     match ch.to_ascii_lowercase() {
         'i' => Some(AppCommand::Diagnose),
         't' => Some(AppCommand::NewTab),
+        'f' => Some(AppCommand::Find),
+        'p' => Some(AppCommand::Palette),
         '}' | ']' if modifiers.shift => Some(AppCommand::NextTab),
         '{' | '[' if modifiers.shift => Some(AppCommand::PreviousTab),
         digit @ '1'..='9' => Some(AppCommand::SelectTab(digit as u8 - b'0')),
@@ -84,6 +90,8 @@ mod tests {
     #[test]
     fn tab_shortcuts() {
         assert_eq!(app_command(&press(Key::Char('t'), COMMAND)), Some(AppCommand::NewTab));
+        assert_eq!(app_command(&press(Key::Char('f'), COMMAND)), Some(AppCommand::Find));
+        assert_eq!(app_command(&press(Key::Char('P'), COMMAND)), Some(AppCommand::Palette));
         assert_eq!(app_command(&press(Key::Char('3'), COMMAND)), Some(AppCommand::SelectTab(3)));
         let control = Modifiers { control: true, ..Modifiers::NONE };
         let tab = Key::Named(NamedKey::Tab);

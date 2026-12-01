@@ -10,7 +10,7 @@ use alacritty_terminal::sync::FairMutex;
 use alacritty_terminal::tty::{self, Pty};
 use beerminal_core::block::Block;
 use beerminal_core::ports::{
-    CellSide, EventSink, ScrollRequest, SelectionKind, SessionError, TerminalSession,
+    CellSide, EventSink, FindDirection, ScrollRequest, SelectionKind, SessionError, TerminalSession,
 };
 use beerminal_core::screen::{CellPixels, GridPoint, GridSize, ScreenSnapshot};
 use beerminal_core::shell::SessionNonce;
@@ -129,6 +129,10 @@ impl TerminalSession for PtySession {
 
     fn selection_text(&self) -> Option<String> {
         self.emulator.lock().term.selection_to_string().filter(|text| !text.is_empty())
+    }
+
+    fn find(&self, text: &str, direction: FindDirection) -> bool {
+        self.emulator.lock().find(text, direction)
     }
 
     fn answer_remote(&self, integrate: bool) -> Result<(), SessionError> {

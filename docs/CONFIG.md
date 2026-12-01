@@ -54,6 +54,15 @@ enabled = true          # editar la línea en Beerminal (historial, resaltado); 
 [history]
 redact = true           # ocultar secretos (tokens, contraseñas) antes de guardar
 entries = 20000         # comandos guardados por servidor, de 100 a 1000000
+
+[notify]
+after_seconds = 10      # avisar al acabar comandos así de largos si no estás mirando; 0: nunca
+
+[session]
+restore = true          # reabrir las pestañas (y sus directorios) de la última vez
+
+[snippets]              # comandos guardados para la paleta (⌘P); {{hueco}} se pregunta al usarlo
+desplegar = "git push && ssh {{servidor}} ./deploy.sh {{rama}}"
 ```
 
 Temas incluidos: `beerminal-dark`, `beerminal-light`, `dracula`, `solarized-dark`.
@@ -82,7 +91,12 @@ ansi = [
 |---|---|
 | ⌘C / ⌘V | Copiar la selección / pegar |
 | ⌘+ / ⌘− / ⌘0 | Aumentar, reducir o restablecer el tamaño de letra |
-| ⌘W | Cerrar la ventana |
+| ⌘T | Pestaña nueva, en el directorio de la actual |
+| ⌃Tab / ⌃⇧Tab · ⇧⌘] / ⇧⌘[ | Pestaña siguiente / anterior |
+| ⌘1 … ⌘9 | Ir a la pestaña con ese número (también con clic en la barra) |
+| ⌘W | Cerrar la pestaña; la ventana si es la última |
+| ⌘F | Buscar en la salida: Intro anterior, ⇧Intro siguiente, Esc cerrar |
+| ⌘P | Paleta de comandos: snippets, conexiones SSH recientes, acciones y temas |
 | ⌘I | Explicar con IA el último comando fallido |
 | ⌥⌘Z | Deshacer el último cambio de archivo aplicado por la IA |
 | ⇧Re Pág / ⇧Av Pág | Recorrer el historial de pantalla |
@@ -152,6 +166,16 @@ Cuando un comando falla aparece `✗ código N · ⌘I: explicar con IA`. Al pul
   ejecutarlo, o **un cambio en un archivo** del proyecto, que Intro aplica y `⌥⌘Z` deshace.
 - Los secretos se ocultan antes de enviar nada, y los cambios de archivo nunca salen del
   directorio en el que falló el comando.
+
+## Pestañas, erratas y avisos
+
+- La barra de pestañas aparece al abrir la segunda. Un `•` junto al nombre indica que en esa
+  pestaña ha terminado un comando o hay una pregunta esperando.
+- Si escribes mal un comando (`gti status`) y hay una corrección clara, el siguiente prompt la
+  muestra en gris: `→` la acepta, cualquier otra tecla la descarta. No se usa IA ni se ejecuta nada.
+- Los comandos largos avisan con una notificación de macOS al terminar si la ventana no tiene el
+  foco o estás en otra pestaña.
+- Al salir se recuerdan las pestañas y sus directorios (no las conexiones SSH).
 
 ## Diagnóstico
 

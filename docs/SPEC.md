@@ -1,6 +1,6 @@
 # Beerminal — Especificación v0.1
 
-Estado: **M0 a M6 implementados**; M7 pendiente.
+Estado: **M0 a M7 implementados**, salvo los paneles divididos de M7 (aplazados).
 
 ## 1. Objetivo
 
@@ -45,6 +45,8 @@ revisa antes de seguir.
 | Tiempo hasta el primer fotograma | ≤ 150 ms | sin medir | 168–215 ms | **No cumple** |
 | Binario release (sin `strip`) | ≤ 15 MB | 7,1 MB | 7,0 MB | Cumple |
 | Latencia tecla → píxel | ≤ 10 ms | sin medir | sin medir | Pendiente |
+
+Con tres pestañas abiertas (2026-12-01): CPU en reposo 0,0 % y 33 MB de RAM.
 
 El arranque y el pico de memoria vienen de inicializar el dispositivo gráfico (wgpu/Metal), no de
 las fuentes: cargarlas y medirlas tarda menos de 1 ms. Bajarlos exige cambiar la forma de inicializar
@@ -359,7 +361,7 @@ Cada hito termina con algo usable y con las mediciones del apartado 2 repetidas.
 | M4 | Autocompletado con Tab | Comandos, rutas, git y hosts SSH se completan |
 | M5 | Integración bash, SSH, historial por servidor | Historial separado por servidor; Tab funciona en remoto |
 | M6 | Diagnóstico de errores con IA | Comando propuesto y parche con deshacer, en local |
-| M7 | Pestañas, paneles, búsqueda, paleta, notificaciones, erratas, snippets, restauración | — |
+| M7 | Pestañas, paneles, búsqueda, paleta, notificaciones, erratas, snippets, restauración | Todo menos los paneles divididos |
 
 ## 9 bis. Desviaciones respecto a esta especificación
 
@@ -442,7 +444,7 @@ Cada hito termina con algo usable y con las mediciones del apartado 2 repetidas.
   control, y la shell solo lista o lee, nunca evalúa. Solo se pregunta mientras hay un prompt
   esperando, como máximo 48 veces por línea, y archivos de hasta 256 KB. Tab no bloquea: si la
   respuesta aún no ha llegado, se completa cuando llega.
-- **Pendiente de M5:** la paleta de hosts (va con la paleta de comandos de M7), sesiones SSH
+- **Pendiente de M5:** sesiones SSH
   anidadas, fish, y probarlo contra un servidor SSH real: las pruebas usan un `ssh` simulado que
   ejecuta el comando remoto con otra carpeta personal y otra shell en esta misma máquina.
 - **Diagnóstico con IA (M6):** desactivado hasta elegir `ai.provider`. Tras un fallo se ofrece
@@ -467,7 +469,34 @@ Cada hito termina con algo usable y con las mediciones del apartado 2 repetidas.
   llavero de macOS en cada petición; Beerminal nunca la escribe ni la guarda.
 - **Sin verificar en M6:** una llamada real a un proveedor (las pruebas usan un servidor local que
   comprueba la forma de la petición) y el panel de respuesta dibujado en la ventana.
-- **Pendiente de M1:** campana, importador de temas, paleta para cambiar de tema, subrayado de
+- **Pestañas (M7):** cada pestaña tiene su sesión, su editor, su historial en memoria, su
+  asistente y sus avisos; la base de datos del historial es compartida. La barra solo aparece con
+  dos o más pestañas y ocupa la primera fila. Una pestaña nueva se abre en el directorio de la
+  actual. Las pestañas en segundo plano no se dibujan; se marcan con `•` cuando termina un comando,
+  suena la campana o un servidor pregunta algo. El historial que otra pestaña añade se ve al
+  cambiar de servidor o al abrir otra pestaña, no al instante.
+- **Paneles divididos (M7): aplazados.** El renderizador dibuja una sola rejilla; dividir la
+  ventana exige un árbol de paneles con foco, ratón y redimensionado propios. Es el único punto
+  de M7 sin hacer.
+- **Búsqueda (M7):** `⌘F` busca texto literal en la salida y el historial de pantalla; distingue
+  mayúsculas solo si se escriben. La coincidencia queda seleccionada (se copia con `⌘C`).
+- **Erratas (M7):** si un comando termina con «orden no encontrada» (127) y hay un único comando
+  conocido a una o dos erratas, se ofrece corregido como sugerencia en el siguiente prompt; lo
+  mismo con subcomandos de las órdenes con firma conocida (`git stauts`). Nunca se ejecuta solo.
+- **Notificaciones (M7):** al terminar un comando de `notify.after_seconds` o más con la ventana
+  sin foco o en otra pestaña. Se envían con `osascript`, pasando los textos como argumentos y no
+  como código. macOS las muestra a nombre de «Editor de scripts».
+- **Paleta y snippets (M7):** `⌘P` reúne snippets (`[snippets]` en `config.toml`, con huecos
+  `{{nombre}}` que se piden uno a uno), conexiones `ssh` del historial, acciones y los temas
+  incluidos. Todo lo que produce un comando lo deja en la línea, sin ejecutarlo. El tema elegido
+  en la paleta dura hasta recargar la configuración; los temas propios se eligen en `config.toml`.
+- **Restauración (M7):** al salir se guardan los directorios de las pestañas locales en
+  `~/Library/Application Support/beerminal/window-state` y se reabren al iniciar
+  (`session.restore = false` lo desactiva). No se restauran conexiones SSH ni el contenido.
+- **Sin verificar en M7:** en la ventana real solo se han comprobado la barra de pestañas, la
+  restauración y el guardado al salir. Los atajos (`⌘T`, `⌘F`, `⌘P`), el clic en la barra y las
+  notificaciones no se han probado a mano; su lógica tiene pruebas automáticas.
+- **Pendiente de M1:** campana, importador de temas, subrayado de
   enlaces al pasar el ratón, desplazamiento automático al seleccionar más allá del borde.
 - **Mensajes:** los avisos de configuración mezclan español con el detalle del error en inglés.
 

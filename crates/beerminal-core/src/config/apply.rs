@@ -2,6 +2,7 @@
 
 use super::settings::{AiProviderKind, Config, RemotePolicy};
 use super::value::{ConfigError, ConfigValue};
+use crate::snippet::Snippet;
 use crate::theme::ThemeName;
 
 impl Config {
@@ -38,8 +39,35 @@ impl Config {
                 let max = Self::MAX_HISTORY_ENTRIES as f32;
                 self.history_entries = number_in(key, value, 100.0, max)?.round() as usize;
             }
-            _ => return Err(ConfigError::UnknownKey(key.to_owned())),
+            "notify.after_seconds" => {
+                let max = Self::MAX_NOTIFY_SECONDS as f32;
+                self.notify_after_seconds = number_in(key, value, 0.0, max)?.round() as u32;
+            }
+            "session.restore" => self.restore_session = flag(key, value)?,
+            _ => match key.strip_prefix("snippets.") {
+                Some(name) => self.add_snippet(key, name, value)?,
+                None => return Err(ConfigError::UnknownKey(key.to_owned())),
+            },
         }
+        Ok(())
+    }
+}
+
+impl Config {
+    /// Adds the snippet `name`, replacing one with the same name.
+    fn add_snippet(
+        &mut self,
+        key: &str,
+        name: &str,
+        value: &ConfigValue,
+    ) -> Result<(), ConfigError> {
+        let snippet = Snippet::new(name, text(key, value)?)
+            .ok_or_else(|| ConfigError::invalid(key, "a one-line command"))?;
+        self.snippets.retain(|existing| existing.name != snippet.name);
+        if self.snippets.len() >= Self::MAX_SNIPPETS {
+            return Err(ConfigError::invalid(key, "fewer snippets"));
+        }
+        self.snippets.push(snippet);
         Ok(())
     }
 }
@@ -135,6 +163,23 @@ mod tests {
 
     fn text_value(raw: &str) -> ConfigValue {
         ConfigValue::Text(raw.to_owned())
+    }
+
+    #[test]
+    fn snippets_notifications_and_session_restore() {
+        let mut config = Config::default();
+        config.apply("snippets.logs", &text_value("ssh {{host}} tail -f /var/log/syslog")).unwrap();
+        config.apply("snippets.logs", &text_value("journalctl -f")).unwrap();
+        assert_eq!(config.snippets.len(), 1, "same name replaces");
+        assert_eq!(config.snippets[0].command, "journalctl -f");
+        assert!(config.apply("snippets.malo", &text_value("a\nb")).is_err());
+        assert!(config.apply("snippets.malo", &ConfigValue::Number(1.0)).is_err());
+
+        config.apply("notify.after_seconds", &ConfigValue::Number(0.0)).unwrap();
+        assert_eq!(config.notify_after_seconds, 0);
+        assert!(config.apply("notify.after_seconds", &ConfigValue::Number(-1.0)).is_err());
+        config.apply("session.restore", &ConfigValue::Flag(false)).unwrap();
+        assert!(!config.restore_session);
     }
 
     #[test]

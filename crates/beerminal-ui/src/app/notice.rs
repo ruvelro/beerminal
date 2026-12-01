@@ -40,7 +40,7 @@ impl Running {
     /// Lets the visible notice react to a key. Returns `true` if the key was
     /// consumed and must not reach the program.
     pub(super) fn answer_notice(&mut self, press: &KeyPress) -> Result<bool, UiError> {
-        let Some(notice) = self.notice.take() else {
+        let Some(notice) = self.tab.notice.take() else {
             return Ok(false);
         };
         self.request_redraw();
@@ -50,12 +50,12 @@ impl Running {
         };
         match (answer_key(press), question) {
             // Any key other than Enter or Escape keeps the question on screen.
-            (None, _) => self.notice = Some(notice),
+            (None, _) => self.tab.notice = Some(notice),
             (Some(true), Question::Paste(text)) => self.send_paste(&text)?,
             (Some(false), Question::Paste(_)) => {}
             (Some(accepted), Question::IntegrateRemote(destination)) => {
                 self.remote_hosts.remember(&destination, accepted);
-                self.session.answer_remote(accepted)?;
+                self.tab.session.answer_remote(accepted)?;
             }
         }
         Ok(true)

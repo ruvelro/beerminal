@@ -1,6 +1,7 @@
 //! Reacting to configuration, theme, zoom and focus changes.
 
 use beerminal_core::config::Config;
+use beerminal_core::theme::Theme;
 use winit::window::Theme as WindowTheme;
 
 use super::messages::settings_warning;
@@ -13,9 +14,10 @@ const FOCUS_OUT: &[u8] = b"\x1b[O";
 
 impl Running {
     pub(crate) fn focus_changed(&mut self, focused: bool) -> Result<(), UiError> {
-        if self.snapshot.modes.focus_events {
+        self.focused = focused;
+        if self.tab.snapshot.modes.focus_events {
             let report = if focused { FOCUS_IN } else { FOCUS_OUT };
-            self.session.write_input(report.to_vec())?;
+            self.tab.session.write_input(report.to_vec())?;
         }
         // Configuration files are checked when the window regains focus,
         // which avoids keeping a file watcher running.
@@ -43,18 +45,34 @@ impl Running {
     }
 
     fn reload_settings(&mut self) -> Result<(), UiError> {
+        self.theme_override = None;
         self.settings = self.settings_source.load();
-        self.prompt.set_redaction(self.settings.config.redact_history);
         self.ai_provider = (self.ai_factory)(&self.settings.config);
-        self.assistant.set_provider(self.ai_provider.clone());
-        self.notice = settings_warning(&self.settings.warnings).map(Notice::info);
+        let redact = self.settings.config.redact_history;
+        let provider = self.ai_provider.clone();
+        for tab in self.all_tabs() {
+            tab.prompt.set_redaction(redact);
+            tab.assistant.set_provider(provider.clone());
+        }
+        self.tab.notice = settings_warning(&self.settings.warnings).map(Notice::info);
         self.apply_palette();
         self.apply_font()
     }
 
+    /// Shows `theme` until the configuration is next reloaded. The choice
+    /// is not saved: `theme.name` in the configuration file is what lasts.
+    pub(super) fn preview_theme(&mut self, theme: Option<Theme>) {
+        if theme.is_some() {
+            self.theme_override = theme;
+            self.apply_palette();
+        }
+    }
+
     fn apply_palette(&mut self) {
         let palette = self.palette().clone();
-        self.session.set_palette(&palette);
+        for tab in self.all_tabs() {
+            tab.session.set_palette(&palette);
+        }
         self.renderer.invalidate();
         self.request_redraw();
     }

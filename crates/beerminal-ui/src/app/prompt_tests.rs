@@ -90,7 +90,7 @@ impl Harness {
         let session = PtySession::spawn(command, SIZE, cell, options, sink).unwrap();
         let store = SqliteHistory::open(&home.join("history.db"), 1000).unwrap();
         let history = HistoryService::new(Box::new(store), true);
-        let prompt = PromptController::new(history, Box::new(LocalFileSystem), Some(home.clone()));
+        let prompt = PromptController::new(history, Arc::new(LocalFileSystem), Some(home.clone()));
 
         let mut harness = Self { home, session, events, prompt };
         harness.wait_for_prompt();
@@ -579,4 +579,26 @@ fn wait_until(mut condition: impl FnMut() -> bool) -> bool {
         std::thread::sleep(Duration::from_millis(20));
     }
     false
+}
+
+#[test]
+fn a_mistyped_command_is_offered_fixed_at_the_next_prompt() {
+    let Some(mut harness) = Harness::new("typo", "") else {
+        return;
+    };
+    harness.run("ehco hola");
+    assert_eq!(harness.session.last_block().unwrap().exit_code, Some(127));
+    assert_eq!(harness.cursor_row(true), "listo> echo hola", "offered as a suggestion");
+    assert_eq!(harness.prompt.line(), Some(""), "nothing is typed for the user");
+
+    harness.named(NamedKey::Right, Modifiers::NONE);
+    assert_eq!(harness.prompt.line(), Some("echo hola"));
+    harness.enter();
+    assert!(harness.screen().contains("\nhola\n"), "{}", harness.screen());
+    assert_eq!(harness.cursor_row(true), "listo>", "a command that worked needs no fix");
+
+    harness.run("ehco adios");
+    harness.type_text("x");
+    harness.named(NamedKey::Backspace, Modifiers::NONE);
+    assert_eq!(harness.cursor_row(true), "listo>", "typing anything dismisses the offer");
 }

@@ -34,6 +34,15 @@ pub enum ScrollRequest {
     Bottom,
 }
 
+/// Which way a text search moves from the current match.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FindDirection {
+    /// Towards the beginning of the output.
+    Older,
+    /// Towards the end of the output.
+    Newer,
+}
+
 /// How much a selection grabs around the position where it starts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SelectionKind {
@@ -85,6 +94,13 @@ pub trait TerminalSession {
 
     /// The selected text, or `None` if nothing is selected.
     fn selection_text(&self) -> Option<String>;
+
+    /// Looks for `text` in the output, scrollback included, starting from
+    /// the current selection (or the visible screen) and wrapping around.
+    /// The match becomes the selection and is scrolled into view. Returns
+    /// whether anything was found. Letter case matters only if `text` has
+    /// capital letters.
+    fn find(&self, text: &str, direction: FindDirection) -> bool;
 
     /// Answers the shell's pending request to integrate a remote shell (see
     /// `ShellEvent::RemoteRequested`). Without a pending request it does nothing.

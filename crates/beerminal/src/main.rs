@@ -8,11 +8,13 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use beerminal_core::ports::{
-    HistoryStore, NoHistory, NoRemoteHosts, RemoteHostStore, TerminalSession,
+    HistoryStore, NoHistory, NoRemoteHosts, NoWindowState, RemoteHostStore, TerminalSession,
+    WindowStateStore,
 };
 use beerminal_infra::{
     enable_key_repeat, install_files, BackedUpWriter, ConfigPaths, DataPaths, FileSettings,
-    KeychainSecrets, LocalFileSystem, SqliteHistory, SystemClipboard, SystemOpener,
+    FileWindowState, KeychainSecrets, LocalFileSystem, SqliteHistory, SystemClipboard,
+    SystemNotifier, SystemOpener,
 };
 use beerminal_term::{
     integration_files, IntegrationPaths, PtySession, SessionOptions, ShellCommand,
@@ -40,11 +42,15 @@ fn main() -> ExitCode {
     let data_home = home.clone();
 
     let session_factory: SessionFactory = Box::new(move |request| {
-        let shell = ShellCommand::login(request.config.shell.clone().or(login_shell), home);
+        let shell_path = request.config.shell.clone().or_else(|| login_shell.clone());
+        let mut shell = ShellCommand::login(shell_path, home.clone());
+        if let Some(directory) = request.working_directory.filter(|path| path.is_dir()) {
+            shell.working_directory = Some(directory);
+        }
         let options = SessionOptions {
             scrollback_lines: request.config.scrollback_lines,
             palette: request.palette,
-            integration: integration.filter(|_| request.config.shell_integration),
+            integration: integration.clone().filter(|_| request.config.shell_integration),
         };
         let session = PtySession::spawn(shell, request.grid, request.cell, options, request.sink)?;
         Ok(Box::new(session) as Box<dyn TerminalSession>)
@@ -54,13 +60,15 @@ fn main() -> ExitCode {
         settings: Box::new(FileSettings::new(config_paths)),
         clipboard: Box::new(SystemClipboard::new()),
         opener: Box::new(SystemOpener),
-        files: Box::new(LocalFileSystem),
+        files: Arc::new(LocalFileSystem),
         home: ui_home,
         history_factory,
         remote_hosts: remote_hosts(data_home.as_deref()),
+        notifier: Box::new(SystemNotifier),
+        window_state: window_state(data_home.as_deref()),
         // The API key is read from the Keychain only when a request is made.
         ai_factory: Box::new(|config| beerminal_ai::provider(config, Arc::new(KeychainSecrets))),
-        patch_writer: Box::new(BackedUpWriter::new(patch_backups(data_home.as_deref()))),
+        patch_writer: Arc::new(BackedUpWriter::new(patch_backups(data_home.as_deref()))),
         session_factory,
         on_first_frame: trace_first_frame(started),
     };
@@ -99,6 +107,14 @@ fn patch_backups(home: Option<&Path>) -> PathBuf {
     match home {
         Some(home) => DataPaths::under_home(home).patch_backups,
         None => std::env::temp_dir().join("beerminal-backups"),
+    }
+}
+
+/// Where the open tabs are remembered; nowhere without a home directory.
+fn window_state(home: Option<&Path>) -> Box<dyn WindowStateStore> {
+    match home {
+        Some(home) => Box::new(FileWindowState::new(DataPaths::under_home(home).window_state)),
+        None => Box::new(NoWindowState),
     }
 }
 

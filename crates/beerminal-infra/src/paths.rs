@@ -31,6 +31,8 @@ pub struct DataPaths {
     pub history_db: PathBuf,
     /// Copies of files replaced by applied patches.
     pub patch_backups: PathBuf,
+    /// The tabs open when the window was last closed.
+    pub window_state: PathBuf,
 }
 
 impl DataPaths {
@@ -42,6 +44,7 @@ impl DataPaths {
             zsh_integration_dir: data.join("shell").join("zsh"),
             history_db: data.join("history.db"),
             patch_backups: data.join("backups"),
+            window_state: data.join("window-state"),
         }
     }
 }

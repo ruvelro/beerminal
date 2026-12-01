@@ -1,8 +1,13 @@
 //! Texts shown to the user.
 
+use std::time::Duration;
+
+use beerminal_core::keys::AppCommand;
 use beerminal_core::paste::PasteRisk;
 
 pub(crate) const WINDOW_TITLE: &str = "Beerminal";
+/// Shown for a tab that has no title and no known directory.
+pub(crate) const UNTITLED_TAB: &str = "terminal";
 
 pub(crate) fn paste_confirmation(risk: PasteRisk) -> String {
     let what = match (risk.lines, risk.has_control_characters) {
@@ -114,5 +119,63 @@ mod tests {
         assert_eq!(settings_warning(&[]), None);
         let warnings = ["a".to_owned(), "b".to_owned(), "c".to_owned()];
         assert_eq!(settings_warning(&warnings).as_deref(), Some("Configuración: a (y 2 más)"));
+    }
+}
+
+pub(crate) const COMMAND_DONE_TITLE: &str = "Comando terminado";
+
+pub(crate) fn command_failed_title(exit_code: i32) -> String {
+    format!("Comando fallido (código {exit_code})")
+}
+
+/// A duration as people say it: "12 s", "1 min 15 s", "2 h 3 min".
+pub(crate) fn duration_text(duration: Duration) -> String {
+    let seconds = duration.as_secs();
+    match (seconds / 3600, seconds % 3600 / 60, seconds % 60) {
+        (0, 0, seconds) => format!("{seconds} s"),
+        (0, minutes, seconds) => format!("{minutes} min {seconds} s"),
+        (hours, minutes, _) => format!("{hours} h {minutes} min"),
+    }
+}
+
+pub(crate) fn find_bar_text(query: &str, found: bool) -> String {
+    let status = if found { "" } else { "  (sin resultados)" };
+    format!("Buscar: {query}▏{status}   Intro: anterior · ⇧Intro: siguiente · Esc: cerrar")
+}
+
+pub(crate) const PALETTE_SNIPPET: &str = "Snippet:";
+pub(crate) const PALETTE_SSH: &str = "Conexión:";
+pub(crate) const PALETTE_THEME: &str = "Tema:";
+
+pub(crate) fn palette_title(query: &str) -> String {
+    format!("Paleta: {query}▏   ↑↓: elegir · Intro: aceptar · Esc: cerrar")
+}
+
+pub(crate) fn snippet_blank_title(blank: &str, input: &str) -> String {
+    format!("{blank}: {input}▏   Intro: siguiente · Esc: cancelar")
+}
+
+/// The window's own actions, as the palette lists them.
+pub(crate) fn palette_actions() -> [(&'static str, AppCommand); 7] {
+    [
+        ("Nueva pestaña (⌘T)", AppCommand::NewTab),
+        ("Pestaña siguiente (⌃Tab)", AppCommand::NextTab),
+        ("Cerrar pestaña (⌘W)", AppCommand::CloseWindow),
+        ("Buscar en la salida (⌘F)", AppCommand::Find),
+        ("Explicar el último error con IA (⌘I)", AppCommand::Diagnose),
+        ("Deshacer el último cambio de la IA (⌥⌘Z)", AppCommand::UndoPatch),
+        ("Restablecer el tamaño de letra (⌘0)", AppCommand::ZoomReset),
+    ]
+}
+
+#[cfg(test)]
+mod duration_tests {
+    use super::*;
+
+    #[test]
+    fn durations_read_naturally() {
+        assert_eq!(duration_text(Duration::from_secs(12)), "12 s");
+        assert_eq!(duration_text(Duration::from_secs(75)), "1 min 15 s");
+        assert_eq!(duration_text(Duration::from_secs(7380)), "2 h 3 min");
     }
 }

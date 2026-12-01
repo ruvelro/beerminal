@@ -43,7 +43,7 @@ impl Fixture {
         fs::create_dir_all(root.join("proyecto")).unwrap();
         fs::write(root.join("proyecto/main.py"), "print('hola'\n").unwrap();
         fs::write(root.join("fuera.txt"), "secreto\n").unwrap();
-        let writer = Box::new(BackedUpWriter::new(root.join("copias")));
+        let writer = Arc::new(BackedUpWriter::new(root.join("copias")));
         Self { root, assistant: Assistant::new(Some(Arc::new(NamedProvider)), writer) }
     }
 

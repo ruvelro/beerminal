@@ -17,8 +17,8 @@ use crate::error::UiError;
 impl Running {
     /// A command finished: let the assistant decide whether to offer help.
     pub(super) fn command_finished(&mut self, block: &Block) -> Result<(), UiError> {
-        let output = self.session.block_output(block.id);
-        self.assistant.command_finished(block, output);
+        let output = self.tab.session.block_output(block.id);
+        self.tab.assistant.command_finished(block, output);
         if self.settings.config.ai_automatic && block.exit_code.is_some_and(|code| code != 0) {
             return self.diagnose_if_offered();
         }
@@ -27,8 +27,8 @@ impl Running {
 
     /// The user asked for the last failure to be explained.
     pub(super) fn diagnose(&mut self) -> Result<(), UiError> {
-        if self.assistant.provider_label().is_none() {
-            self.notice = Some(Notice::info(AI_NOT_CONFIGURED.to_owned()));
+        if self.tab.assistant.provider_label().is_none() {
+            self.tab.notice = Some(Notice::info(AI_NOT_CONFIGURED.to_owned()));
             self.request_redraw();
             return Ok(());
         }
@@ -37,7 +37,7 @@ impl Running {
 
     /// Lets the assistant handle a key. Returns whether it consumed it.
     pub(super) fn assistant_key(&mut self, press: &KeyPress) -> Result<bool, UiError> {
-        let action = self.assistant.key(press, self.prompt.local_files());
+        let action = self.tab.assistant.key(press, self.tab.prompt.local_files());
         self.perform(action)
     }
 
@@ -47,19 +47,19 @@ impl Running {
         generation: u64,
         result: Result<Diagnosis, AiError>,
     ) -> Result<(), UiError> {
-        let action = self.assistant.answered(generation, result, self.prompt.local_files());
+        let action = self.tab.assistant.answered(generation, result, self.tab.prompt.local_files());
         self.perform(action).map(drop)
     }
 
     pub(super) fn undo_patch(&mut self) -> Result<(), UiError> {
-        let action = self.assistant.undo();
+        let action = self.tab.assistant.undo();
         self.perform(action).map(drop)
     }
 
     fn diagnose_if_offered(&mut self) -> Result<(), UiError> {
         let consented =
             self.consent_key().is_some_and(|key| self.remote_hosts.decision(&key) == Some(true));
-        let action = self.assistant.start(self.prompt.local_files(), consented);
+        let action = self.tab.assistant.start(self.tab.prompt.local_files(), consented);
         self.perform(action).map(drop)
     }
 
@@ -69,7 +69,7 @@ impl Running {
         match action {
             AssistAction::Ignored => return Ok(false),
             AssistAction::None => {}
-            AssistAction::Notify(text) => self.notice = Some(Notice::info(text)),
+            AssistAction::Notify(text) => self.tab.notice = Some(Notice::info(text)),
             AssistAction::UseCommand(command) => {
                 // Never run it: it goes on the line for the user to review.
                 if !self.paste_into_editor(&command) {
@@ -97,20 +97,21 @@ impl Running {
         generation: u64,
     ) {
         let proxy = self.proxy.clone();
+        let tab = self.tab.id;
         let spawned = std::thread::Builder::new().name("ai-request".to_owned()).spawn(move || {
             let result = provider.diagnose(&request);
             // Fails only when the window is already closing.
-            let _ = proxy.send_event(AppEvent::Diagnosis { generation, result });
+            let _ = proxy.send_event(AppEvent::Diagnosis { tab, generation, result });
         });
         if let Err(error) = spawned {
             let failure = Err(AiError::Network(error.to_string()));
-            let _ = self.proxy.send_event(AppEvent::Diagnosis { generation, result: failure });
+            let _ = self.proxy.send_event(AppEvent::Diagnosis { tab, generation, result: failure });
         }
     }
 
     /// Under which name the user's agreement to send data to the current
     /// provider is remembered.
     fn consent_key(&self) -> Option<String> {
-        self.assistant.provider_label().map(|label| format!("ai-consent:{label}"))
+        self.tab.assistant.provider_label().map(|label| format!("ai-consent:{label}"))
     }
 }

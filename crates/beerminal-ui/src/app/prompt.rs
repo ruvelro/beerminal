@@ -4,16 +4,18 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use beerminal_core::completion::CompletionMenu;
+use beerminal_core::correction::correct_line;
 use beerminal_core::highlight::highlight;
 use beerminal_core::history::{
-    entries_to_import, format_result, parse_zsh_history, search_action, HistorySearch,
+    entries_to_import, format_result, parse_zsh_history, search_action, HistoryList, HistorySearch,
     HistoryService, HostKey, SearchOutcome,
 };
 use beerminal_core::input::{
-    editor_command, overlay_editor, styled_line, EditorOutcome, LineEditor, ShellKey,
+    editor_command, overlay_editor, styled_line, EditorCommand, EditorOutcome, LineEditor, ShellKey,
 };
 use beerminal_core::keys::{encode_key, Key, KeyPress, Modifiers, NamedKey};
 use beerminal_core::paste::encode_paste;
@@ -55,6 +57,8 @@ pub(crate) struct Editing {
     pub(super) remote_home: Option<PathBuf>,
     /// Tab was pressed and the answer depends on queries still in flight.
     pub(super) completion_pending: bool,
+    /// The previous command with its typo fixed, offered while the line is empty.
+    pub(super) correction: Option<String>,
     checked_paths: RefCell<HashMap<String, bool>>,
 }
 
@@ -74,7 +78,7 @@ pub(crate) enum KeyResult {
 pub(crate) struct PromptController {
     pub(super) input: InputMode,
     history: HistoryService,
-    pub(super) files: Box<dyn FileSystem>,
+    pub(super) files: Arc<dyn FileSystem>,
     pub(super) home: Option<PathBuf>,
     /// Names the shell accepts as commands, for highlighting.
     pub(super) command_names: HashSet<String>,
@@ -84,12 +88,14 @@ pub(crate) struct PromptController {
     pub(super) outbox: Vec<Vec<u8>>,
     /// A storage failure not yet shown to the user.
     problem: Option<HistoryError>,
+    /// The last failed command with its typo fixed, for the next prompt.
+    correction: Option<String>,
 }
 
 impl PromptController {
     pub(crate) fn new(
         history: HistoryService,
-        files: Box<dyn FileSystem>,
+        files: Arc<dyn FileSystem>,
         home: Option<PathBuf>,
     ) -> Self {
         Self {
@@ -101,6 +107,7 @@ impl PromptController {
             variables: Vec::new(),
             outbox: Vec::new(),
             problem: None,
+            correction: None,
         }
     }
 
@@ -115,6 +122,11 @@ impl PromptController {
             InputMode::Editing(editing) => Some(editing.editor.buffer().text()),
             InputMode::Raw => None,
         }
+    }
+
+    /// The history of the shell the prompt belongs to.
+    pub(crate) fn history(&self) -> &HistoryList {
+        self.history.list()
     }
 
     /// The history failure that happened since the last call, if any.
@@ -134,6 +146,9 @@ impl PromptController {
                 self.note(stored);
             }
             ShellEvent::CommandFinished(block) => {
+                self.correction = block
+                    .exit_code
+                    .and_then(|code| correct_line(&block.command, code, &self.command_names));
                 let stored = self.history.command_finished(&block);
                 self.note(stored);
             }
@@ -212,7 +227,8 @@ impl PromptController {
             checked_paths: &editing.checked_paths,
         };
         let tokens = highlight(buffer.text(), &lookup);
-        let suggestion = editing.editor.suggestion(history);
+        let correction = editing.correction.as_deref().filter(|_| buffer.text().is_empty());
+        let suggestion = editing.editor.suggestion(history).or(correction);
         let (chars, cursor) = styled_line(buffer.text(), buffer.cursor(), &tokens, suggestion);
         overlay_editor(snapshot, &chars, cursor);
 
@@ -274,6 +290,7 @@ impl PromptController {
             remote: remote.then(RemoteFiles::default),
             remote_home: context.home.as_deref().filter(|_| remote).map(PathBuf::from),
             completion_pending: false,
+            correction: self.correction.take(),
             checked_paths: RefCell::new(HashMap::new()),
         }));
     }
@@ -305,7 +322,13 @@ impl PromptController {
         session: &dyn TerminalSession,
         modes: TerminalModes,
     ) -> Result<bool, SessionError> {
+        // The fix for the last typo is offered once: any other key dismisses it.
+        let correction = editing.correction.take();
         if is_plain_tab(press) && self.complete(editing) {
+            return Ok(true);
+        }
+        if let Some(fixed) = correction.filter(|_| accepts_correction(editing, press)) {
+            editing.editor.insert(&fixed);
             return Ok(true);
         }
         let Some(command) = editor_command(press) else {
@@ -372,6 +395,12 @@ pub(crate) fn send_to_shell(
 }
 
 /// The bytes that run `text`: the shell receives it as a paste followed by Enter.
+/// Whether `press` takes the offered correction: moving right on an empty line.
+fn accepts_correction(editing: &Editing, press: &KeyPress) -> bool {
+    editing.editor.buffer().text().is_empty()
+        && matches!(editor_command(press), Some(EditorCommand::Right | EditorCommand::LineEnd))
+}
+
 fn submission(text: &str, modes: TerminalModes) -> Vec<u8> {
     let mut bytes =
         if text.is_empty() { Vec::new() } else { encode_paste(text, modes.bracketed_paste) };

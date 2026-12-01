@@ -1,5 +1,6 @@
 //! The effective configuration.
 
+use crate::snippet::Snippet;
 use crate::theme::{Appearance, ThemeName, DEFAULT_DARK_THEME, DEFAULT_LIGHT_THEME};
 
 /// The service that diagnoses failed commands.
@@ -59,6 +60,13 @@ pub struct Config {
     pub ai_endpoint: Option<String>,
     /// Diagnose every failed command without waiting to be asked.
     pub ai_automatic: bool,
+    /// Commands that take at least this many seconds notify when they end
+    /// and nobody is looking; 0 turns notifications off.
+    pub notify_after_seconds: u32,
+    /// Reopen the tabs that were open when the window was last closed.
+    pub restore_session: bool,
+    /// Saved command lines, offered in the command palette.
+    pub snippets: Vec<Snippet>,
 }
 
 impl Config {
@@ -67,6 +75,8 @@ impl Config {
     pub const MAX_PADDING: f32 = 64.0;
     pub const MAX_SCROLLBACK_LINES: usize = 100_000;
     pub const MAX_HISTORY_ENTRIES: usize = 1_000_000;
+    pub const MAX_NOTIFY_SECONDS: u32 = 86_400;
+    pub const MAX_SNIPPETS: usize = 200;
 
     /// Name of the theme to show for the given system appearance.
     #[must_use]
@@ -101,6 +111,9 @@ impl Default for Config {
             ai_model: None,
             ai_endpoint: None,
             ai_automatic: false,
+            notify_after_seconds: 10,
+            restore_session: true,
+            snippets: Vec::new(),
         }
     }
 }

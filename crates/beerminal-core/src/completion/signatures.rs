@@ -42,6 +42,13 @@ pub(super) fn spec_for(command: &str) -> Option<&'static Spec> {
     SPECS.iter().find(|spec| spec.names.contains(&name))
 }
 
+/// The subcommands known for `command`; `None` if it has none on record.
+#[must_use]
+pub fn subcommand_names(command: &str) -> Option<Vec<&'static str>> {
+    let spec = spec_for(command).filter(|spec| !spec.subcommands.is_empty())?;
+    Some(spec.subcommands.iter().map(|subcommand| subcommand.name).collect())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

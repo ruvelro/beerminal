@@ -3,11 +3,13 @@
 use std::time::{Duration, Instant};
 
 use alacritty_terminal::grid::{Dimensions, Scroll};
-use alacritty_terminal::index::{Column, Line, Point};
+use alacritty_terminal::index::{Boundary, Column, Direction, Line, Point, Side};
+use alacritty_terminal::selection::{Selection, SelectionType};
+use alacritty_terminal::term::search::RegexSearch;
 use alacritty_terminal::term::{Config, Osc52, Term, TermMode};
 use alacritty_terminal::vte::ansi::Processor;
 use beerminal_core::block::{visible_spans, Block, BlockTracker, StreamLine};
-use beerminal_core::ports::ScrollRequest;
+use beerminal_core::ports::{FindDirection, ScrollRequest};
 use beerminal_core::screen::{
     CellFlags, Cursor, GridPoint, GridSize, MouseTracking, ScreenSnapshot, TerminalModes,
 };
@@ -117,6 +119,46 @@ impl Emulator {
             ScrollRequest::PageDown => Scroll::PageDown,
             ScrollRequest::Bottom => Scroll::Bottom,
         });
+    }
+
+    /// Selects the next occurrence of `text` in `direction` and brings it
+    /// into view. Returns whether there is one.
+    pub(crate) fn find(&mut self, text: &str, direction: FindDirection) -> bool {
+        if text.is_empty() {
+            return false;
+        }
+        let Ok(mut regex) = RegexSearch::new(&literal_pattern(text)) else {
+            return false;
+        };
+        let term = &self.term;
+        let selected = term.selection.as_ref().and_then(|selection| selection.to_range(term));
+        let display_offset = term.grid().display_offset() as i32;
+        // Continue from the current match; otherwise from the edge of the
+        // screen the search moves away from.
+        let (origin, towards) = match direction {
+            FindDirection::Older => {
+                let bottom = Point::new(
+                    Line(term.screen_lines() as i32 - 1 - display_offset),
+                    Column(term.columns().saturating_sub(1)),
+                );
+                let from =
+                    selected.map_or(bottom, |range| range.start.sub(term, Boundary::None, 1));
+                (from, Direction::Left)
+            }
+            FindDirection::Newer => {
+                let top = Point::new(Line(-display_offset), Column(0));
+                let from = selected.map_or(top, |range| range.start.add(term, Boundary::None, 1));
+                (from, Direction::Right)
+            }
+        };
+        let Some(found) = term.search_next(&mut regex, origin, towards, Side::Left, None) else {
+            return false;
+        };
+        let mut selection = Selection::new(SelectionType::Simple, *found.start(), Side::Left);
+        selection.update(*found.end(), Side::Right);
+        self.term.selection = Some(selection);
+        self.term.scroll_to_point(*found.start());
+        true
     }
 
     /// The block most recently started, in the local shell or a remote one.
@@ -306,6 +348,18 @@ impl Emulator {
 }
 
 /// Maps an emulator position (negative lines are scrollback) to the visible grid.
+/// A regular expression that matches exactly `text`.
+fn literal_pattern(text: &str) -> String {
+    let mut pattern = String::with_capacity(text.len() * 2);
+    for ch in text.chars() {
+        if !ch.is_alphanumeric() && !ch.is_whitespace() && ch.is_ascii() {
+            pattern.push('\\');
+        }
+        pattern.push(ch);
+    }
+    pattern
+}
+
 fn visible_point(line: i32, column: usize, display_offset: usize) -> Option<GridPoint> {
     let row = i64::from(line) + i64::try_from(display_offset).ok()?;
     Some(GridPoint { col: u16::try_from(column).ok()?, row: u16::try_from(row).ok()? })
@@ -345,6 +399,40 @@ mod tests {
     use beerminal_core::ports::{EventSink, SessionEvent};
     use beerminal_core::theme::Palette;
     use std::sync::{Arc, Mutex};
+
+    #[test]
+    fn text_is_found_in_both_directions_and_selected() {
+        let (mut emulator, _events) = emulator();
+        emulator.process(b"uno error: a.b\r\ndos\r\ntres Error: axb\r\ncuatro\r\n");
+        assert!(emulator.find("error", FindDirection::Older), "ignores case without capitals");
+        assert_eq!(emulator.term.selection_to_string().as_deref(), Some("Error"));
+        assert!(emulator.find("error", FindDirection::Older));
+        assert_eq!(emulator.term.selection_to_string().as_deref(), Some("error"));
+        assert!(emulator.find("error", FindDirection::Newer));
+        assert_eq!(emulator.term.selection_to_string().as_deref(), Some("Error"));
+
+        emulator.term.selection = None;
+        assert!(emulator.find("a.b", FindDirection::Older), "the dot is not a wildcard");
+        assert_eq!(emulator.term.selection_to_string().as_deref(), Some("a.b"));
+        assert!(emulator.find("a.b", FindDirection::Older), "wraps around to the only match");
+        assert!(!emulator.find("no está", FindDirection::Older));
+        assert!(!emulator.find("", FindDirection::Older));
+        assert!(!emulator.find("Uno", FindDirection::Older), "capitals make it exact");
+    }
+
+    #[test]
+    fn matches_in_the_scrollback_are_brought_into_view() {
+        let (mut emulator, _events) = emulator();
+        emulator.process(b"aguja\r\n");
+        for _ in 0..30 {
+            emulator.process(b"paja\r\n");
+        }
+        assert!(emulator.find("aguja", FindDirection::Older));
+        let mut snapshot = ScreenSnapshot::new(GridSize::new(40, 5));
+        emulator.snapshot(&mut snapshot);
+        let visible: String = snapshot.row(0).iter().map(|cell| cell.ch).collect();
+        assert!(visible.starts_with("aguja"), "{visible:?}");
+    }
 
     #[test]
     fn scrollback_lines_shift_into_view() {

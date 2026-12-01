@@ -66,7 +66,7 @@ enum State {
 
 pub(crate) struct Assistant {
     provider: Option<Arc<dyn AiProvider>>,
-    writer: Box<dyn PatchWriter>,
+    writer: Arc<dyn PatchWriter>,
     state: State,
     /// Identifies the current question, so late answers to old ones are dropped.
     generation: u64,
@@ -79,7 +79,7 @@ pub(crate) struct Assistant {
 }
 
 impl Assistant {
-    pub(crate) fn new(provider: Option<Arc<dyn AiProvider>>, writer: Box<dyn PatchWriter>) -> Self {
+    pub(crate) fn new(provider: Option<Arc<dyn AiProvider>>, writer: Arc<dyn PatchWriter>) -> Self {
         Self {
             provider,
             writer,

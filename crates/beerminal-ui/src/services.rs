@@ -5,8 +5,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use beerminal_core::ports::{
-    AiProvider, Clipboard, EventSink, FileSystem, HistoryStore, PatchWriter, RemoteHostStore,
-    SessionError, SettingsSource, TerminalSession, UrlOpener,
+    AiProvider, Clipboard, EventSink, FileSystem, HistoryStore, Notifier, PatchWriter,
+    RemoteHostStore, SessionError, SettingsSource, TerminalSession, UrlOpener, WindowStateStore,
 };
 use beerminal_core::screen::{CellPixels, GridSize};
 use beerminal_core::theme::Palette;
@@ -18,14 +18,16 @@ pub struct SessionRequest {
     pub config: Config,
     pub palette: Palette,
     pub sink: EventSink,
+    /// Where the shell starts; `None` means the user's home directory.
+    pub working_directory: Option<PathBuf>,
 }
 
-/// Creates the session once the window knows how big its grid is.
+/// Creates the session of a tab once the window knows how big its grid is.
 pub type SessionFactory =
-    Box<dyn FnOnce(SessionRequest) -> Result<Box<dyn TerminalSession>, SessionError>>;
+    Box<dyn Fn(SessionRequest) -> Result<Box<dyn TerminalSession>, SessionError>>;
 
-/// Opens the history storage once the configuration is known.
-pub type HistoryFactory = Box<dyn FnOnce(&Config) -> Box<dyn HistoryStore>>;
+/// Opens the history storage of a tab once the configuration is known.
+pub type HistoryFactory = Box<dyn Fn(&Config) -> Box<dyn HistoryStore>>;
 
 /// Builds the language model provider chosen in the configuration, if any.
 pub type AiFactory = Box<dyn Fn(&Config) -> Option<Arc<dyn AiProvider>>>;
@@ -35,15 +37,19 @@ pub struct Services {
     pub settings: Box<dyn SettingsSource>,
     pub clipboard: Box<dyn Clipboard>,
     pub opener: Box<dyn UrlOpener>,
-    pub files: Box<dyn FileSystem>,
+    pub files: Arc<dyn FileSystem>,
     /// The user's home directory, to resolve `~` in paths.
     pub home: Option<PathBuf>,
     pub history_factory: HistoryFactory,
     /// Remembered answers about integrating remote shells.
     pub remote_hosts: Box<dyn RemoteHostStore>,
+    /// Tells the user about long commands that ended out of sight.
+    pub notifier: Box<dyn Notifier>,
+    /// Remembers the open tabs between launches.
+    pub window_state: Box<dyn WindowStateStore>,
     pub ai_factory: AiFactory,
     /// Writes file changes proposed by the assistant and accepted by the user.
-    pub patch_writer: Box<dyn PatchWriter>,
+    pub patch_writer: Arc<dyn PatchWriter>,
     pub session_factory: SessionFactory,
     /// Called once, right after the first frame reaches the screen.
     pub on_first_frame: Option<Box<dyn FnOnce()>>,

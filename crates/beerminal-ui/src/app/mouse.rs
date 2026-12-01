@@ -24,30 +24,42 @@ pub(crate) struct MouseState {
     clicks: ClickTracker,
     /// Fractional wheel movement not yet turned into whole lines.
     pending_scroll: f32,
+    /// The pointer is over the tab bar, at this column.
+    bar_column: Option<u16>,
 }
 
 impl Running {
     /// Whether mouse events go to the program instead of selecting text.
     /// Holding Shift always selects, as in other terminals.
     fn reports_mouse(&self) -> bool {
-        self.snapshot.modes.mouse != MouseTracking::Off && !self.modifiers.shift
+        self.tab.snapshot.modes.mouse != MouseTracking::Off && !self.modifiers.shift
     }
 
     fn report(&mut self, action: MouseAction, point: GridPoint) -> Result<(), UiError> {
-        if let Some(bytes) = encode_mouse(action, point, self.modifiers, self.snapshot.modes) {
-            self.session.write_input(bytes)?;
+        if let Some(bytes) = encode_mouse(action, point, self.modifiers, self.tab.snapshot.modes) {
+            self.tab.session.write_input(bytes)?;
         }
         Ok(())
     }
 
     pub(crate) fn pointer_moved(&mut self, x: f64, y: f64) -> Result<(), UiError> {
-        let (point, side) = self.renderer.layout().cell_at(x, y, self.grid);
+        let (mut point, side) = self.renderer.layout().cell_at(x, y, self.window_grid());
+        self.mouse.bar_column = None;
+        if self.bar_visible() {
+            // A selection being dragged keeps going when it reaches the bar.
+            if point.row == 0 && !self.mouse.selecting {
+                self.mouse.bar_column = Some(point.col);
+                self.mouse.position = None;
+                return Ok(());
+            }
+            point.row = point.row.saturating_sub(1);
+        }
         let previous = self.mouse.position.replace((point, side));
         if previous == Some((point, side)) {
             return Ok(());
         }
         if self.mouse.selecting {
-            self.session.extend_selection(point, side);
+            self.tab.session.extend_selection(point, side);
             self.request_redraw();
         } else if self.reports_mouse() && previous.map(|(cell, _)| cell) != Some(point) {
             let action = self.mouse.held.map_or(MouseAction::Move, MouseAction::Drag);
@@ -64,6 +76,12 @@ impl Running {
         let Some(button) = input::mouse_button(button) else {
             return Ok(());
         };
+        if let Some(column) = self.mouse.bar_column {
+            if state == ElementState::Pressed && button == MouseButton::Left {
+                self.click_tab_bar(column)?;
+            }
+            return Ok(());
+        }
         let Some((point, side)) = self.mouse.position else {
             return Ok(());
         };
@@ -93,10 +111,10 @@ impl Running {
             return;
         }
         if self.modifiers.shift {
-            self.session.extend_selection(point, side);
+            self.tab.session.extend_selection(point, side);
         } else {
             let kind = self.mouse.clicks.register(Instant::now(), point);
-            self.session.begin_selection(point, side, kind);
+            self.tab.session.begin_selection(point, side, kind);
         }
         self.mouse.selecting = true;
         self.request_redraw();
@@ -128,8 +146,8 @@ impl Running {
             for _ in 0..lines.unsigned_abs().min(20) {
                 self.report(action, point)?;
             }
-        } else if let Some(bytes) = wheel_as_arrows(lines, self.snapshot.modes) {
-            self.session.write_input(bytes)?;
+        } else if let Some(bytes) = wheel_as_arrows(lines, self.tab.snapshot.modes) {
+            self.tab.session.write_input(bytes)?;
         } else {
             self.scroll(ScrollRequest::Lines(lines));
         }
