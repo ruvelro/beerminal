@@ -15,7 +15,7 @@ mod signature_data;
 mod signatures;
 mod sources;
 #[cfg(test)]
-mod test_support;
+pub(crate) mod test_support;
 
 pub use candidate::{Candidate, CandidateKind};
 pub use engine::{complete, Completion};

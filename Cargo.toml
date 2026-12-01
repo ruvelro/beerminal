@@ -10,6 +10,7 @@ license = "MIT"
 publish = false
 
 [workspace.dependencies]
+beerminal-ai = { path = "crates/beerminal-ai" }
 beerminal-core = { path = "crates/beerminal-core" }
 beerminal-infra = { path = "crates/beerminal-infra" }
 beerminal-term = { path = "crates/beerminal-term" }

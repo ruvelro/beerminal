@@ -10,6 +10,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+beerminal-ai.workspace = true
 beerminal-core.workspace = true
 beerminal-infra.workspace = true
 beerminal-term.workspace = true

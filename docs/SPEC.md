@@ -1,6 +1,6 @@
 # Beerminal — Especificación v0.1
 
-Estado: **M0 a M5 implementados**; M6 y M7 pendientes.
+Estado: **M0 a M6 implementados**; M7 pendiente.
 
 ## 1. Objetivo
 
@@ -445,6 +445,28 @@ Cada hito termina con algo usable y con las mediciones del apartado 2 repetidas.
 - **Pendiente de M5:** la paleta de hosts (va con la paleta de comandos de M7), sesiones SSH
   anidadas, fish, y probarlo contra un servidor SSH real: las pruebas usan un `ssh` simulado que
   ejecuta el comando remoto con otra carpeta personal y otra shell en esta misma máquina.
+- **Diagnóstico con IA (M6):** desactivado hasta elegir `ai.provider`. Tras un fallo se ofrece
+  `⌘I`; la primera vez por proveedor se muestra lo que se va a enviar y hay que aceptarlo (se
+  recuerda). `ai.automatic = true` lo lanza solo, respetando ese consentimiento. No se ofrece para
+  comandos cuyo fallo es normal (`grep`, `diff`, `test`…) ni para interrupciones.
+- **Qué se envía (M6):** comando, código de salida, las últimas 80 líneas de salida (8 KB como
+  mucho), directorio, shell, rama de git y los últimos comandos, todo pasado por la redacción de
+  secretos. Solo viaja al proveedor configurado. Los endpoints deben ser `https://`, salvo en
+  `localhost`.
+- **Respuesta (M6):** un único objeto JSON con explicación y, como mucho, una acción. Se trata
+  como dato no fiable: se le quitan los caracteres de control y se descarta la acción si está
+  incompleta. Un **comando** propuesto se coloca en la línea, nunca se ejecuta; si parece
+  destructivo se avisa. Un **cambio de archivo** es «sustituir este fragmento, que aparece una
+  sola vez, por este otro»: se resuelve la ruta real (enlaces simbólicos incluidos) y debe quedar
+  dentro del directorio del comando; se escribe de forma atómica solo si el archivo no ha cambiado,
+  con copia en `~/Library/Application Support/beerminal/backups`. `⌥⌘Z` deshace el último. En
+  servidores remotos los cambios de archivo solo se describen.
+- **Proveedores (M6):** Anthropic (API de mensajes, con salida estructurada y, donde el modelo lo
+  admite, reintento automático del servidor ante un rechazo de seguridad; modelo por defecto
+  `claude-opus-5-5`), cualquier servicio compatible con OpenAI, y Ollama. La clave se lee del
+  llavero de macOS en cada petición; Beerminal nunca la escribe ni la guarda.
+- **Sin verificar en M6:** una llamada real a un proveedor (las pruebas usan un servidor local que
+  comprueba la forma de la petición) y el panel de respuesta dibujado en la ventana.
 - **Pendiente de M1:** campana, importador de temas, paleta para cambiar de tema, subrayado de
   enlaces al pasar el ratón, desplazamiento automático al seleccionar más allá del borde.
 - **Mensajes:** los avisos de configuración mezclan español con el detalle del error en inglés.

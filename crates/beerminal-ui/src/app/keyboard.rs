@@ -32,6 +32,9 @@ impl Running {
         if self.notice.is_some() && self.answer_notice(&press)? {
             return Ok(false);
         }
+        if self.assistant_key(&press)? {
+            return Ok(false);
+        }
         if let Some(command) = app_command(&press) {
             return self.run_command(command);
         }
@@ -56,6 +59,13 @@ impl Running {
             AppCommand::ZoomIn => self.zoom(Some(1))?,
             AppCommand::ZoomOut => self.zoom(Some(-1))?,
             AppCommand::ZoomReset => self.zoom(None)?,
+            AppCommand::Diagnose => self.diagnose()?,
+            AppCommand::UndoPatch => self.undo_patch()?,
+            // Tabs are not connected to the window yet (M7 in progress).
+            AppCommand::NewTab
+            | AppCommand::NextTab
+            | AppCommand::PreviousTab
+            | AppCommand::SelectTab(_) => {}
         }
         Ok(false)
     }

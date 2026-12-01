@@ -4,7 +4,7 @@ use beerminal_core::completion::{complete, CompletionMenu, Environment, MenuActi
 use beerminal_core::keys::{Key, KeyPress, Modifiers, NamedKey};
 use beerminal_core::ports::{SessionError, TerminalSession};
 use beerminal_core::remote::{encode_request, RemoteFiles};
-use beerminal_core::screen::PanelLine;
+use beerminal_core::screen::{PanelLine, PanelTone};
 
 use super::messages::{MENU_HINT, MENU_TITLE};
 use super::prompt::{Editing, InputMode, PromptController};
@@ -147,11 +147,11 @@ pub(super) fn menu_lines(menu: &CompletionMenu) -> Vec<PanelLine> {
             PanelLine {
                 text: format!("{:<width$}  {about}", candidate.text),
                 selected: menu.selected() == Some(first + offset),
-                muted: false,
+                tone: PanelTone::Normal,
             }
         })
         .collect();
     let footer = format!("{} {MENU_TITLE}   {MENU_HINT}", menu.candidates().len());
-    lines.push(PanelLine { text: footer, selected: false, muted: true });
+    lines.push(PanelLine { text: footer, selected: false, tone: PanelTone::Muted });
     lines
 }

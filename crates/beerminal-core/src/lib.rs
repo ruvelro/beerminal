@@ -8,6 +8,7 @@
 pub mod block;
 pub mod completion;
 pub mod config;
+pub mod diagnosis;
 pub mod highlight;
 pub mod history;
 pub mod input;

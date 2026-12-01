@@ -1,6 +1,6 @@
 //! Keyboard shortcuts handled by the application instead of the program.
 
-use super::key::{Key, KeyPress};
+use super::key::{Key, KeyPress, NamedKey};
 
 /// An action of the application itself.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -11,6 +11,15 @@ pub enum AppCommand {
     ZoomIn,
     ZoomOut,
     ZoomReset,
+    NewTab,
+    NextTab,
+    PreviousTab,
+    /// Switch to the tab with this number, counting from 1.
+    SelectTab(u8),
+    /// Ask the language model about the last failed command.
+    Diagnose,
+    /// Undo the last file change applied from a diagnosis.
+    UndoPatch,
 }
 
 /// Returns the application command bound to `press`, if any.
@@ -20,13 +29,29 @@ pub enum AppCommand {
 #[must_use]
 pub fn app_command(press: &KeyPress) -> Option<AppCommand> {
     let modifiers = press.modifiers;
-    if !modifiers.command || modifiers.control || modifiers.alt {
+    // Control+Tab cycles through tabs, as in browsers.
+    if press.key == Key::Named(NamedKey::Tab)
+        && modifiers.control
+        && !modifiers.command
+        && !modifiers.alt
+    {
+        return Some(if modifiers.shift { AppCommand::PreviousTab } else { AppCommand::NextTab });
+    }
+    if !modifiers.command || modifiers.control {
         return None;
     }
     let Key::Char(ch) = press.key else {
         return None;
     };
+    if modifiers.alt {
+        return ch.eq_ignore_ascii_case(&'z').then_some(AppCommand::UndoPatch);
+    }
     match ch.to_ascii_lowercase() {
+        'i' => Some(AppCommand::Diagnose),
+        't' => Some(AppCommand::NewTab),
+        '}' | ']' if modifiers.shift => Some(AppCommand::NextTab),
+        '{' | '[' if modifiers.shift => Some(AppCommand::PreviousTab),
+        digit @ '1'..='9' => Some(AppCommand::SelectTab(digit as u8 - b'0')),
         'c' => Some(AppCommand::Copy),
         'v' => Some(AppCommand::Paste),
         'w' => Some(AppCommand::CloseWindow),
@@ -40,7 +65,7 @@ pub fn app_command(press: &KeyPress) -> Option<AppCommand> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::keys::{Modifiers, NamedKey};
+    use crate::keys::Modifiers;
 
     const COMMAND: Modifiers = Modifiers { command: true, ..Modifiers::NONE };
 
@@ -54,6 +79,29 @@ mod tests {
         assert_eq!(app_command(&press(Key::Char('V'), COMMAND)), Some(AppCommand::Paste));
         assert_eq!(app_command(&press(Key::Char('+'), COMMAND)), Some(AppCommand::ZoomIn));
         assert_eq!(app_command(&press(Key::Char('x'), COMMAND)), None);
+    }
+
+    #[test]
+    fn tab_shortcuts() {
+        assert_eq!(app_command(&press(Key::Char('t'), COMMAND)), Some(AppCommand::NewTab));
+        assert_eq!(app_command(&press(Key::Char('3'), COMMAND)), Some(AppCommand::SelectTab(3)));
+        let control = Modifiers { control: true, ..Modifiers::NONE };
+        let tab = Key::Named(NamedKey::Tab);
+        assert_eq!(app_command(&press(tab, control)), Some(AppCommand::NextTab));
+        let back = Modifiers { shift: true, ..control };
+        assert_eq!(app_command(&press(tab, back)), Some(AppCommand::PreviousTab));
+        assert_eq!(app_command(&press(tab, Modifiers::NONE)), None);
+    }
+
+    #[test]
+    fn diagnosis_shortcuts() {
+        assert_eq!(app_command(&press(Key::Char('i'), COMMAND)), Some(AppCommand::Diagnose));
+        let option_command = Modifiers { alt: true, ..COMMAND };
+        assert_eq!(
+            app_command(&press(Key::Char('z'), option_command)),
+            Some(AppCommand::UndoPatch)
+        );
+        assert_eq!(app_command(&press(Key::Char('c'), option_command)), None);
     }
 
     #[test]

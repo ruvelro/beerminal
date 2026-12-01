@@ -90,6 +90,10 @@ pub trait TerminalSession {
     /// `ShellEvent::RemoteRequested`). Without a pending request it does nothing.
     fn answer_remote(&self, integrate: bool) -> Result<(), SessionError>;
 
+    /// The output of the command block `block_id`, as much as is still
+    /// available; `None` if it is not known where the block is.
+    fn block_output(&self, block_id: u64) -> Option<String>;
+
     /// Tells the session which colors to report to programs that ask for them.
     fn set_palette(&self, palette: &Palette);
 }

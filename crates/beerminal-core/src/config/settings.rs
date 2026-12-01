@@ -2,6 +2,18 @@
 
 use crate::theme::{Appearance, ThemeName, DEFAULT_DARK_THEME, DEFAULT_LIGHT_THEME};
 
+/// The service that diagnoses failed commands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AiProviderKind {
+    /// The feature is off.
+    None,
+    Anthropic,
+    /// Any service with an OpenAI-compatible chat API.
+    OpenAi,
+    /// A model running on this machine with Ollama.
+    Ollama,
+}
+
 /// What to do when the shell connects to a server.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RemotePolicy {
@@ -39,6 +51,14 @@ pub struct Config {
     pub history_entries: usize,
     /// Whether to integrate the shell of servers reached with `ssh`.
     pub ssh_integration: RemotePolicy,
+    /// Who diagnoses failed commands, if anyone.
+    pub ai_provider: AiProviderKind,
+    /// Model to ask for; `None` uses the provider's default.
+    pub ai_model: Option<String>,
+    /// Where the provider is reached; `None` uses its usual address.
+    pub ai_endpoint: Option<String>,
+    /// Diagnose every failed command without waiting to be asked.
+    pub ai_automatic: bool,
 }
 
 impl Config {
@@ -77,6 +97,10 @@ impl Default for Config {
             redact_history: true,
             history_entries: 20_000,
             ssh_integration: RemotePolicy::Ask,
+            ai_provider: AiProviderKind::None,
+            ai_model: None,
+            ai_endpoint: None,
+            ai_automatic: false,
         }
     }
 }

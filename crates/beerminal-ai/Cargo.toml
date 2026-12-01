@@ -1,0 +1,15 @@
+[package]
+name = "beerminal-ai"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+beerminal-core.workspace = true
+ureq = "3"
+serde_json = "1"

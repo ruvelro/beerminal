@@ -1,0 +1,19 @@
+//! Diagnosis of failed commands with the help of a language model.
+//!
+//! Everything here is pure: what to send, how to judge what comes back and
+//! how to turn a proposed file change into a safe, checked plan. Talking to
+//! a model and writing files are ports.
+
+mod context;
+mod danger;
+mod expected;
+mod git;
+mod patch;
+mod proposal;
+
+pub use context::{ErrorContext, SYSTEM_PROMPT};
+pub use danger::destructive_reason;
+pub use expected::fails_by_design;
+pub use git::git_branch;
+pub use patch::{plan_patch, PatchError, PatchPlan};
+pub use proposal::{Diagnosis, FilePatch, ProposedAction};

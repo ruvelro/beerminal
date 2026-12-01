@@ -44,4 +44,23 @@ impl FileSystem for FakeFiles {
         }
         (!entries.is_empty()).then(|| entries.into_iter().take(limit).collect())
     }
+
+    /// Resolves `..` lexically; a file whose content is `-> /target` acts as
+    /// a symbolic link to that target.
+    fn canonicalize(&self, path: &Path) -> Option<PathBuf> {
+        let mut resolved = PathBuf::new();
+        for component in path.components() {
+            match component {
+                std::path::Component::ParentDir => {
+                    resolved.pop();
+                }
+                std::path::Component::CurDir => {}
+                other => resolved.push(other),
+            }
+        }
+        if let Some(target) = self.0.get(&resolved).and_then(|bytes| bytes.strip_prefix(b"-> ")) {
+            return Some(PathBuf::from(String::from_utf8_lossy(target).into_owned()));
+        }
+        self.exists(&resolved).then_some(resolved)
+    }
 }

@@ -364,3 +364,20 @@ fn file_queries_are_answered_without_touching_the_line() {
     assert!(session.last_block().is_none());
     assert_eq!(run(&session, "echo sigue-vivo").exit_code, Some(0));
 }
+
+#[test]
+fn the_output_of_a_block_can_be_read_back() {
+    if !zsh_available() {
+        return;
+    }
+    let sandbox = Sandbox::new("output");
+    let session = sandbox.session(1000);
+    run(&session, "echo antes");
+    let block = run(&session, "printf 'uno\\ndos\\n'; ls /no-existe-xyz");
+    assert_ne!(block.exit_code, Some(0));
+    let output = session.block_output(block.id).expect("the block has a position");
+    assert!(output.starts_with("uno\ndos\n"), "{output:?}");
+    assert!(output.contains("No such file or directory"), "{output:?}");
+    assert!(!output.contains("antes") && !output.contains("printf"), "only this command's output");
+    assert_eq!(session.block_output(block.id + 999), None);
+}

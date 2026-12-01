@@ -1,0 +1,116 @@
+//! Connects the window to the diagnosis assistant.
+
+use std::sync::Arc;
+
+use beerminal_core::block::Block;
+use beerminal_core::diagnosis::Diagnosis;
+use beerminal_core::keys::KeyPress;
+use beerminal_core::ports::{AiError, AiProvider, AiRequest};
+
+use super::assist::AssistAction;
+use super::messages::AI_NOT_CONFIGURED;
+use super::notice::Notice;
+use super::running::Running;
+use super::AppEvent;
+use crate::error::UiError;
+
+impl Running {
+    /// A command finished: let the assistant decide whether to offer help.
+    pub(super) fn command_finished(&mut self, block: &Block) -> Result<(), UiError> {
+        let output = self.session.block_output(block.id);
+        self.assistant.command_finished(block, output);
+        if self.settings.config.ai_automatic && block.exit_code.is_some_and(|code| code != 0) {
+            return self.diagnose_if_offered();
+        }
+        Ok(())
+    }
+
+    /// The user asked for the last failure to be explained.
+    pub(super) fn diagnose(&mut self) -> Result<(), UiError> {
+        if self.assistant.provider_label().is_none() {
+            self.notice = Some(Notice::info(AI_NOT_CONFIGURED.to_owned()));
+            self.request_redraw();
+            return Ok(());
+        }
+        self.diagnose_if_offered()
+    }
+
+    /// Lets the assistant handle a key. Returns whether it consumed it.
+    pub(super) fn assistant_key(&mut self, press: &KeyPress) -> Result<bool, UiError> {
+        let action = self.assistant.key(press, self.prompt.local_files());
+        self.perform(action)
+    }
+
+    /// The model's answer arrived from the background thread.
+    pub(crate) fn diagnosis_arrived(
+        &mut self,
+        generation: u64,
+        result: Result<Diagnosis, AiError>,
+    ) -> Result<(), UiError> {
+        let action = self.assistant.answered(generation, result, self.prompt.local_files());
+        self.perform(action).map(drop)
+    }
+
+    pub(super) fn undo_patch(&mut self) -> Result<(), UiError> {
+        let action = self.assistant.undo();
+        self.perform(action).map(drop)
+    }
+
+    fn diagnose_if_offered(&mut self) -> Result<(), UiError> {
+        let consented =
+            self.consent_key().is_some_and(|key| self.remote_hosts.decision(&key) == Some(true));
+        let action = self.assistant.start(self.prompt.local_files(), consented);
+        self.perform(action).map(drop)
+    }
+
+    /// Carries out what the assistant decided. Returns `false` if the
+    /// assistant had nothing to do with the event.
+    fn perform(&mut self, action: AssistAction) -> Result<bool, UiError> {
+        match action {
+            AssistAction::Ignored => return Ok(false),
+            AssistAction::None => {}
+            AssistAction::Notify(text) => self.notice = Some(Notice::info(text)),
+            AssistAction::UseCommand(command) => {
+                // Never run it: it goes on the line for the user to review.
+                if !self.paste_into_editor(&command) {
+                    self.send_paste(&command)?;
+                }
+            }
+            AssistAction::Ask { request, generation, consented } => {
+                if let (true, Some(key)) = (consented, self.consent_key()) {
+                    self.remote_hosts.remember(&key, true);
+                }
+                if let Some(provider) = self.ai_provider.clone() {
+                    self.ask_in_background(provider, request, generation);
+                }
+            }
+        }
+        self.request_redraw();
+        Ok(true)
+    }
+
+    /// Asks the model on another thread, so the window stays responsive.
+    fn ask_in_background(
+        &self,
+        provider: Arc<dyn AiProvider>,
+        request: AiRequest,
+        generation: u64,
+    ) {
+        let proxy = self.proxy.clone();
+        let spawned = std::thread::Builder::new().name("ai-request".to_owned()).spawn(move || {
+            let result = provider.diagnose(&request);
+            // Fails only when the window is already closing.
+            let _ = proxy.send_event(AppEvent::Diagnosis { generation, result });
+        });
+        if let Err(error) = spawned {
+            let failure = Err(AiError::Network(error.to_string()));
+            let _ = self.proxy.send_event(AppEvent::Diagnosis { generation, result: failure });
+        }
+    }
+
+    /// Under which name the user's agreement to send data to the current
+    /// provider is remembered.
+    fn consent_key(&self) -> Option<String> {
+        self.assistant.provider_label().map(|label| format!("ai-consent:{label}"))
+    }
+}

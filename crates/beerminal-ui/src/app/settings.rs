@@ -45,6 +45,8 @@ impl Running {
     fn reload_settings(&mut self) -> Result<(), UiError> {
         self.settings = self.settings_source.load();
         self.prompt.set_redaction(self.settings.config.redact_history);
+        self.ai_provider = (self.ai_factory)(&self.settings.config);
+        self.assistant.set_provider(self.ai_provider.clone());
         self.notice = settings_warning(&self.settings.warnings).map(Notice::info);
         self.apply_palette();
         self.apply_font()

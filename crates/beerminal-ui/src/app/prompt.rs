@@ -21,7 +21,7 @@ use beerminal_core::ports::{
     FileSystem, HistoryError, ScrollRequest, SessionError, TerminalSession,
 };
 use beerminal_core::remote::RemoteFiles;
-use beerminal_core::screen::{overlay_panel, PanelLine, ScreenSnapshot, TerminalModes};
+use beerminal_core::screen::{overlay_panel, PanelLine, PanelTone, ScreenSnapshot, TerminalModes};
 use beerminal_core::shell::{ShellContext, ShellEvent, ShellScope};
 
 use super::lookup::ShellLookup;
@@ -229,13 +229,18 @@ impl PromptController {
                 .map(|(index, entry)| PanelLine {
                     text: format_result(entry, now),
                     selected: index == search.selected(),
-                    muted: false,
+                    tone: PanelTone::Normal,
                 })
                 .collect();
             let title = format!("{SEARCH_TITLE} {}▏   {SEARCH_HINT}", search.query());
-            lines.push(PanelLine { text: title, selected: false, muted: true });
+            lines.push(PanelLine { text: title, selected: false, tone: PanelTone::Muted });
             overlay_panel(snapshot, &lines);
         }
+    }
+
+    /// This machine's file system.
+    pub(crate) fn local_files(&self) -> &dyn FileSystem {
+        self.files.as_ref()
     }
 
     /// The file system to consult for the shell being edited: this machine's

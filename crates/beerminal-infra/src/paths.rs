@@ -29,6 +29,8 @@ pub struct DataPaths {
     pub zsh_integration_dir: PathBuf,
     /// The command history database.
     pub history_db: PathBuf,
+    /// Copies of files replaced by applied patches.
+    pub patch_backups: PathBuf,
 }
 
 impl DataPaths {
@@ -39,6 +41,7 @@ impl DataPaths {
         Self {
             zsh_integration_dir: data.join("shell").join("zsh"),
             history_db: data.join("history.db"),
+            patch_backups: data.join("backups"),
         }
     }
 }

@@ -2,10 +2,11 @@
 
 use beerminal_core::config::Config;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use beerminal_core::ports::{
-    Clipboard, EventSink, FileSystem, HistoryStore, RemoteHostStore, SessionError, SettingsSource,
-    TerminalSession, UrlOpener,
+    AiProvider, Clipboard, EventSink, FileSystem, HistoryStore, PatchWriter, RemoteHostStore,
+    SessionError, SettingsSource, TerminalSession, UrlOpener,
 };
 use beerminal_core::screen::{CellPixels, GridSize};
 use beerminal_core::theme::Palette;
@@ -26,6 +27,9 @@ pub type SessionFactory =
 /// Opens the history storage once the configuration is known.
 pub type HistoryFactory = Box<dyn FnOnce(&Config) -> Box<dyn HistoryStore>>;
 
+/// Builds the language model provider chosen in the configuration, if any.
+pub type AiFactory = Box<dyn Fn(&Config) -> Option<Arc<dyn AiProvider>>>;
+
 /// Adapters injected by the application's composition root.
 pub struct Services {
     pub settings: Box<dyn SettingsSource>,
@@ -37,6 +41,9 @@ pub struct Services {
     pub history_factory: HistoryFactory,
     /// Remembered answers about integrating remote shells.
     pub remote_hosts: Box<dyn RemoteHostStore>,
+    pub ai_factory: AiFactory,
+    /// Writes file changes proposed by the assistant and accepted by the user.
+    pub patch_writer: Box<dyn PatchWriter>,
     pub session_factory: SessionFactory,
     /// Called once, right after the first frame reaches the screen.
     pub on_first_frame: Option<Box<dyn FnOnce()>>,

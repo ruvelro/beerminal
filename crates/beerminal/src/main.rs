@@ -4,14 +4,15 @@
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::Arc;
 use std::time::Instant;
 
 use beerminal_core::ports::{
     HistoryStore, NoHistory, NoRemoteHosts, RemoteHostStore, TerminalSession,
 };
 use beerminal_infra::{
-    enable_key_repeat, install_files, ConfigPaths, DataPaths, FileSettings, LocalFileSystem,
-    SqliteHistory, SystemClipboard, SystemOpener,
+    enable_key_repeat, install_files, BackedUpWriter, ConfigPaths, DataPaths, FileSettings,
+    KeychainSecrets, LocalFileSystem, SqliteHistory, SystemClipboard, SystemOpener,
 };
 use beerminal_term::{
     integration_files, IntegrationPaths, PtySession, SessionOptions, ShellCommand,
@@ -57,6 +58,9 @@ fn main() -> ExitCode {
         home: ui_home,
         history_factory,
         remote_hosts: remote_hosts(data_home.as_deref()),
+        // The API key is read from the Keychain only when a request is made.
+        ai_factory: Box::new(|config| beerminal_ai::provider(config, Arc::new(KeychainSecrets))),
+        patch_writer: Box::new(BackedUpWriter::new(patch_backups(data_home.as_deref()))),
         session_factory,
         on_first_frame: trace_first_frame(started),
     };
@@ -88,6 +92,14 @@ fn history_factory(home: Option<&Path>) -> HistoryFactory {
             Err(_) => Box::new(NoHistory),
         }
     })
+}
+
+/// Where copies of files replaced by accepted patches are kept.
+fn patch_backups(home: Option<&Path>) -> PathBuf {
+    match home {
+        Some(home) => DataPaths::under_home(home).patch_backups,
+        None => std::env::temp_dir().join("beerminal-backups"),
+    }
 }
 
 /// Opens the store of remembered answers about remote shells. Without it

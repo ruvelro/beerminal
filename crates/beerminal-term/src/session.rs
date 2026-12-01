@@ -151,6 +151,10 @@ impl TerminalSession for PtySession {
         self.input.send(format!("{reply}\n").into_bytes()).map_err(|_| SessionError::Closed)
     }
 
+    fn block_output(&self, block_id: u64) -> Option<String> {
+        self.emulator.lock().block_output(block_id)
+    }
+
     fn set_palette(&self, palette: &Palette) {
         self.listener.set_palette(palette.clone());
     }

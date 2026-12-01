@@ -1,5 +1,9 @@
 //! The window event loop: routes events to the running terminal.
 
+mod assist;
+#[cfg(test)]
+mod assist_tests;
+mod assist_window;
 mod keyboard;
 mod lookup;
 mod messages;
@@ -14,7 +18,8 @@ mod prompt_window;
 mod running;
 mod settings;
 
-use beerminal_core::ports::SessionEvent;
+use beerminal_core::diagnosis::Diagnosis;
+use beerminal_core::ports::{AiError, SessionEvent};
 use beerminal_core::screen::sanitize_title;
 use winit::application::ApplicationHandler;
 use winit::event::{Ime, WindowEvent};
@@ -27,9 +32,18 @@ use crate::services::Services;
 use messages::WINDOW_TITLE;
 use running::Running;
 
+/// What can wake the window up besides the user.
+#[derive(Debug)]
+pub(crate) enum AppEvent {
+    /// Something happened in the terminal session.
+    Session(SessionEvent),
+    /// The language model answered (or failed to) question `generation`.
+    Diagnosis { generation: u64, result: Result<Diagnosis, AiError> },
+}
+
 /// Opens the terminal window and blocks until it is closed.
 pub fn run(services: Services) -> Result<(), UiError> {
-    let event_loop = EventLoop::<SessionEvent>::with_user_event()
+    let event_loop = EventLoop::<AppEvent>::with_user_event()
         .build()
         .map_err(|error| UiError::EventLoop(error.to_string()))?;
     // Sleep until there is input or output: no periodic wake-ups.
@@ -46,7 +60,7 @@ pub fn run(services: Services) -> Result<(), UiError> {
 }
 
 struct App {
-    proxy: EventLoopProxy<SessionEvent>,
+    proxy: EventLoopProxy<AppEvent>,
     services: Option<Services>,
     running: Option<Running>,
     failure: Option<UiError>,
@@ -59,7 +73,7 @@ impl App {
     }
 }
 
-impl ApplicationHandler<SessionEvent> for App {
+impl ApplicationHandler<AppEvent> for App {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         let Some(services) = self.services.take() else {
             return;
@@ -70,23 +84,30 @@ impl ApplicationHandler<SessionEvent> for App {
         }
     }
 
-    fn user_event(&mut self, event_loop: &ActiveEventLoop, event: SessionEvent) {
-        let Some(running) = &mut self.running else {
-            return;
-        };
-        match event {
-            SessionEvent::ContentChanged => running.request_redraw(),
-            SessionEvent::TitleChanged(title) => {
+    fn user_event(&mut self, event_loop: &ActiveEventLoop, event: AppEvent) {
+        let Some(running) = &mut self.running else { return };
+        let result = match event {
+            AppEvent::Diagnosis { generation, result } => {
+                running.diagnosis_arrived(generation, result)
+            }
+            AppEvent::Session(SessionEvent::ContentChanged) => {
+                running.request_redraw();
+                Ok(())
+            }
+            AppEvent::Session(SessionEvent::TitleChanged(title)) => {
                 let title = sanitize_title(&title);
                 running.set_title(if title.is_empty() { WINDOW_TITLE } else { &title });
+                Ok(())
             }
-            SessionEvent::Exited => event_loop.exit(),
-            SessionEvent::Bell => {}
-            SessionEvent::Shell(event) => {
-                if let Err(error) = running.shell_event(*event) {
-                    self.fail(event_loop, error);
-                }
+            AppEvent::Session(SessionEvent::Exited) => {
+                event_loop.exit();
+                Ok(())
             }
+            AppEvent::Session(SessionEvent::Bell) => Ok(()),
+            AppEvent::Session(SessionEvent::Shell(event)) => running.shell_event(*event),
+        };
+        if let Err(error) = result {
+            self.fail(event_loop, error);
         }
     }
 

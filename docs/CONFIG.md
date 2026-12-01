@@ -42,6 +42,12 @@ integration = true      # bloques y códigos de salida (zsh y bash); no toca tus
 [ssh]
 integration = "ask"     # integrar la shell de los servidores: "ask", "always" o "never"
 
+[ai]
+provider = "none"       # "anthropic", "openai" (o compatible) u "ollama"; "none" lo desactiva
+model = "claude-opus-5-5"   # opcional con Anthropic; obligatorio con los demás
+endpoint = "https://..."    # opcional; https salvo en localhost
+automatic = false       # true: explicar cada fallo sin pulsar ⌘I
+
 [editor]
 enabled = true          # editar la línea en Beerminal (historial, resaltado); false: zsh clásico
 
@@ -77,6 +83,8 @@ ansi = [
 | ⌘C / ⌘V | Copiar la selección / pegar |
 | ⌘+ / ⌘− / ⌘0 | Aumentar, reducir o restablecer el tamaño de letra |
 | ⌘W | Cerrar la ventana |
+| ⌘I | Explicar con IA el último comando fallido |
+| ⌥⌘Z | Deshacer el último cambio de archivo aplicado por la IA |
 | ⇧Re Pág / ⇧Av Pág | Recorrer el historial de pantalla |
 | ⌘+clic | Abrir un enlace `http`, `https` o `file` |
 | Doble / triple clic | Seleccionar palabra / línea |
@@ -125,6 +133,25 @@ conectado a él. No se instala nada en el servidor; con zsh remoto se usa un dir
 temporal que se borra al arrancar. Funciona con bash y zsh remotos; con otras shells la
 conexión es un `ssh` normal. Los comandos directos (`ssh servidor uptime`), los túneles
 (`-N`, `-L` sin shell) y `scp` no se tocan.
+
+## Explicar errores con IA
+
+Desactivado por defecto. Para usarlo, elige un proveedor en `[ai]` y, si necesita clave,
+guárdala tú en el llavero de macOS (Beerminal solo la lee):
+
+```bash
+security add-generic-password -s beerminal -a anthropic -w
+```
+
+La cuenta (`-a`) es `anthropic` u `openai`. Ollama no usa clave.
+
+Cuando un comando falla aparece `✗ código N · ⌘I: explicar con IA`. Al pulsar `⌘I`:
+
+- La primera vez con cada proveedor ves exactamente lo que se va a enviar y decides (Intro o Esc).
+- La respuesta explica el fallo y puede proponer **un comando**, que Intro coloca en la línea sin
+  ejecutarlo, o **un cambio en un archivo** del proyecto, que Intro aplica y `⌥⌘Z` deshace.
+- Los secretos se ocultan antes de enviar nada, y los cambios de archivo nunca salen del
+  directorio en el que falló el comando.
 
 ## Diagnóstico
 

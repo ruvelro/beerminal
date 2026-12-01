@@ -4,5 +4,5 @@ mod apply;
 mod settings;
 mod value;
 
-pub use settings::{Config, RemotePolicy};
+pub use settings::{AiProviderKind, Config, RemotePolicy};
 pub use value::{ConfigError, ConfigValue};

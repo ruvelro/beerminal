@@ -124,6 +124,28 @@ impl Emulator {
         self.trackers().filter_map(BlockTracker::last).max_by_key(|block| block.started_at).cloned()
     }
 
+    /// The text of the output of block `id`, or `None` if the block is
+    /// unknown or its position was lost. Lines that scrolled out of the
+    /// history are simply missing from the start.
+    pub(crate) fn block_output(&self, id: u64) -> Option<String> {
+        let extent =
+            self.trackers().flat_map(BlockTracker::blocks).find(|block| block.id == id)?.extent?;
+        let grid = self.term.grid();
+        let oldest = -i64::try_from(grid.history_size()).unwrap_or(0);
+        let bottom = i64::try_from(self.term.screen_lines()).unwrap_or(0);
+        let first = (extent.output_start.0 - self.scrolled).max(oldest);
+        let end = extent.end.map_or(bottom, |end| end.0 - self.scrolled).min(bottom);
+        let mut output = String::new();
+        for line in first..end {
+            let row = &grid[Line(i32::try_from(line).ok()?)];
+            let text: String =
+                (0..self.term.columns()).map(|column| row[Column(column)].c).collect();
+            output.push_str(text.trim_end());
+            output.push('\n');
+        }
+        Some(output)
+    }
+
     /// Accepts the pending request: marks signed with `nonce` will be taken
     /// as coming from the remote shell. Returns `false` if nothing was pending.
     pub(crate) fn accept_remote(&mut self, nonce: SessionNonce) -> bool {

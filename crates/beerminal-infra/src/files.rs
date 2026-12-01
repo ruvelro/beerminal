@@ -2,7 +2,7 @@
 
 use std::fs::File;
 use std::io::Read;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use beerminal_core::ports::{DirEntry, FileSystem};
 
@@ -23,6 +23,10 @@ impl FileSystem for LocalFileSystem {
         let mut contents = Vec::new();
         file.take(max_bytes.saturating_add(1)).read_to_end(&mut contents).ok()?;
         (contents.len() as u64 <= max_bytes).then_some(contents)
+    }
+
+    fn canonicalize(&self, path: &Path) -> Option<PathBuf> {
+        std::fs::canonicalize(path).ok()
     }
 
     fn list_dir(&self, path: &Path, limit: usize) -> Option<Vec<DirEntry>> {

@@ -5,23 +5,27 @@ use std::sync::Arc;
 use beerminal_core::history::HistoryService;
 use beerminal_core::keys::Modifiers;
 use beerminal_core::ports::{
-    Clipboard, EventSink, RemoteHostStore, ScrollRequest, SessionEvent, Settings, SettingsSource,
+    AiProvider, Clipboard, EventSink, RemoteHostStore, ScrollRequest, Settings, SettingsSource,
     TerminalSession, UrlOpener,
 };
-use beerminal_core::screen::{overlay_notice, CellPixels, GridPoint, GridSize, ScreenSnapshot};
+use beerminal_core::screen::{
+    overlay_notice, overlay_panel, CellPixels, GridPoint, GridSize, ScreenSnapshot,
+};
 use beerminal_core::theme::{paint_block_cursor, Appearance, Palette};
 use winit::dpi::LogicalSize;
 use winit::event_loop::{ActiveEventLoop, EventLoopProxy};
 use winit::window::{Theme as WindowTheme, Window};
 
+use super::assist::Assistant;
 use super::messages::{settings_warning, WINDOW_TITLE};
 use super::mouse::MouseState;
 use super::notice::Notice;
 use super::prompt::{send_to_shell, PromptController};
+use super::AppEvent;
 use crate::error::UiError;
 use crate::gpu::Gpu;
 use crate::render::{present_frame, Presented, TerminalRenderer};
-use crate::services::{Services, SessionRequest};
+use crate::services::{AiFactory, Services, SessionRequest};
 
 const INITIAL_WINDOW_SIZE: LogicalSize<f64> = LogicalSize::new(900.0, 560.0);
 
@@ -34,6 +38,12 @@ pub(crate) struct Running {
     pub(super) clipboard: Box<dyn Clipboard>,
     pub(super) opener: Box<dyn UrlOpener>,
     pub(super) remote_hosts: Box<dyn RemoteHostStore>,
+    pub(super) assistant: Assistant,
+    /// The provider the assistant asks, shared with the request thread.
+    pub(super) ai_provider: Option<Arc<dyn AiProvider>>,
+    pub(super) ai_factory: AiFactory,
+    /// Wakes the window from other threads.
+    pub(super) proxy: EventLoopProxy<AppEvent>,
     pub(super) prompt: PromptController,
     pub(super) appearance: Appearance,
     pub(super) scale: f32,
@@ -54,7 +64,7 @@ impl Running {
     pub(crate) fn start(
         event_loop: &ActiveEventLoop,
         services: Services,
-        proxy: EventLoopProxy<SessionEvent>,
+        proxy: EventLoopProxy<AppEvent>,
     ) -> Result<Self, UiError> {
         let Services {
             mut settings,
@@ -64,10 +74,13 @@ impl Running {
             home,
             history_factory,
             remote_hosts,
+            ai_factory,
+            patch_writer,
             session_factory,
             on_first_frame,
         } = services;
         let loaded = settings.load();
+        let ai_provider = ai_factory(&loaded.config);
         let history =
             HistoryService::new(history_factory(&loaded.config), loaded.config.redact_history);
 
@@ -93,9 +106,10 @@ impl Running {
         let (width, height) = gpu.size();
         let grid = renderer.layout().grid_for(width, height);
 
+        let session_proxy = proxy.clone();
         let sink: EventSink = Arc::new(move |event| {
             // Fails only when the window is already closing.
-            let _ = proxy.send_event(event);
+            let _ = session_proxy.send_event(AppEvent::Session(event));
         });
         let session = session_factory(SessionRequest {
             grid,
@@ -115,6 +129,10 @@ impl Running {
             clipboard,
             opener,
             remote_hosts,
+            assistant: Assistant::new(ai_provider.clone(), patch_writer),
+            ai_provider,
+            ai_factory,
+            proxy,
             prompt: PromptController::new(history, files, home),
             appearance,
             scale,
@@ -184,6 +202,9 @@ impl Running {
         self.prompt.overlay(&mut self.snapshot);
         // Drawing may have looked at files of a remote machine; ask for them.
         self.prompt.send_queries(self.session.as_ref())?;
+        if let Some(lines) = self.assistant.lines(usize::from(self.snapshot.size().cols)) {
+            overlay_panel(&mut self.snapshot, &lines);
+        }
         paint_block_cursor(&mut self.snapshot, &palette);
         if let Some(notice) = &self.notice {
             overlay_notice(&mut self.snapshot, notice.text());

@@ -13,8 +13,13 @@ use crate::error::UiError;
 
 impl Running {
     pub(crate) fn shell_event(&mut self, event: ShellEvent) -> Result<(), UiError> {
-        if let ShellEvent::RemoteRequested { destination } = &event {
-            return self.remote_requested(destination);
+        match &event {
+            ShellEvent::RemoteRequested { destination } => {
+                return self.remote_requested(destination)
+            }
+            ShellEvent::CommandStarted(_) => self.assistant.command_started(),
+            ShellEvent::CommandFinished(block) => self.command_finished(block)?,
+            _ => {}
         }
         self.prompt.shell_event(event, self.settings.config.editor);
         self.show_prompt_problem();

@@ -15,4 +15,4 @@ mod services;
 
 pub use app::run;
 pub use error::UiError;
-pub use services::{HistoryFactory, Services, SessionFactory, SessionRequest};
+pub use services::{AiFactory, HistoryFactory, Services, SessionFactory, SessionRequest};

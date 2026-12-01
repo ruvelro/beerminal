@@ -1,6 +1,6 @@
 //! Applying individual settings with validation.
 
-use super::settings::{Config, RemotePolicy};
+use super::settings::{AiProviderKind, Config, RemotePolicy};
 use super::value::{ConfigError, ConfigValue};
 use crate::theme::ThemeName;
 
@@ -29,6 +29,10 @@ impl Config {
             "shell.integration" => self.shell_integration = flag(key, value)?,
             "editor.enabled" => self.editor = flag(key, value)?,
             "ssh.integration" => self.ssh_integration = remote_policy(key, value)?,
+            "ai.provider" => self.ai_provider = ai_provider(key, value)?,
+            "ai.model" => self.ai_model = Some(ai_model(key, value)?),
+            "ai.endpoint" => self.ai_endpoint = Some(ai_endpoint(key, value)?),
+            "ai.automatic" => self.ai_automatic = flag(key, value)?,
             "history.redact" => self.redact_history = flag(key, value)?,
             "history.entries" => {
                 let max = Self::MAX_HISTORY_ENTRIES as f32;
@@ -74,6 +78,39 @@ fn font_family(key: &str, value: &ConfigValue) -> Result<String, ConfigError> {
 fn theme_name(key: &str, value: &ConfigValue) -> Result<ThemeName, ConfigError> {
     ThemeName::parse(text(key, value)?).ok_or_else(|| {
         ConfigError::invalid(key, "a theme name (lowercase letters, digits, - and _)")
+    })
+}
+
+fn ai_provider(key: &str, value: &ConfigValue) -> Result<AiProviderKind, ConfigError> {
+    match text(key, value)? {
+        "none" => Ok(AiProviderKind::None),
+        "anthropic" => Ok(AiProviderKind::Anthropic),
+        "openai" => Ok(AiProviderKind::OpenAi),
+        "ollama" => Ok(AiProviderKind::Ollama),
+        _ => Err(ConfigError::invalid(key, "\"none\", \"anthropic\", \"openai\" or \"ollama\"")),
+    }
+}
+
+fn ai_model(key: &str, value: &ConfigValue) -> Result<String, ConfigError> {
+    let model = text(key, value)?.trim();
+    let valid = !model.is_empty() && model.len() <= 100 && !model.chars().any(char::is_control);
+    valid.then(|| model.to_owned()).ok_or_else(|| ConfigError::invalid(key, "a model name"))
+}
+
+/// An endpoint must be encrypted, unless it is on this machine: the request
+/// carries the command, its output and possibly an API key.
+fn ai_endpoint(key: &str, value: &ConfigValue) -> Result<String, ConfigError> {
+    let endpoint = text(key, value)?.trim().trim_end_matches('/');
+    let local = ["http://localhost", "http://127.0.0.1", "http://[::1]"].iter().any(|prefix| {
+        endpoint
+            .strip_prefix(prefix)
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with([':', '/']))
+    });
+    let valid = (endpoint.starts_with("https://") || local)
+        && endpoint.len() <= 300
+        && !endpoint.chars().any(|ch| ch.is_control() || ch.is_whitespace());
+    valid.then(|| endpoint.to_owned()).ok_or_else(|| {
+        ConfigError::invalid(key, "an https:// address (http:// only for localhost)")
     })
 }
 
@@ -132,6 +169,29 @@ mod tests {
             assert!(config.apply(key, &value).is_err(), "{key} {value:?}");
         }
         assert_eq!(config, Config::default());
+    }
+
+    #[test]
+    fn ai_endpoints_must_be_encrypted_unless_local() {
+        let mut config = Config::default();
+        for good in
+            ["https://api.example.com/v1/", "http://localhost:11434", "http://127.0.0.1:8080/v1"]
+        {
+            config.apply("ai.endpoint", &text_value(good)).unwrap();
+        }
+        assert_eq!(config.ai_endpoint.as_deref(), Some("http://127.0.0.1:8080/v1"));
+        for bad in [
+            "http://api.example.com",
+            "http://localhost.evil.com",
+            "ftp://x",
+            "api.example.com",
+            "https://a b",
+        ] {
+            assert!(config.apply("ai.endpoint", &text_value(bad)).is_err(), "{bad}");
+        }
+        config.apply("ai.provider", &text_value("anthropic")).unwrap();
+        assert_eq!(config.ai_provider, AiProviderKind::Anthropic);
+        assert!(config.apply("ai.provider", &text_value("skynet")).is_err());
     }
 
     #[test]

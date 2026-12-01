@@ -1,6 +1,6 @@
 //! Port for the few file system queries the core's features need.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// An entry of a directory listing.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -20,6 +20,13 @@ pub trait FileSystem {
     /// Up to `limit` entries of the directory at `path`, or `None` if it
     /// cannot be listed. Symbolic links to directories count as directories.
     fn list_dir(&self, path: &Path, limit: usize) -> Option<Vec<DirEntry>>;
+
+    /// The real, absolute location of `path`, with symbolic links and `..`
+    /// resolved; `None` if it does not exist. The default refuses, which is
+    /// the safe answer for file systems that cannot tell.
+    fn canonicalize(&self, _path: &Path) -> Option<PathBuf> {
+        None
+    }
 }
 
 /// A file system with nothing in it. Used for shells on other machines,
