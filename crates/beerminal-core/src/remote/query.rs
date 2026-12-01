@@ -14,6 +14,8 @@ pub enum Query {
     List(PathBuf),
     /// The contents of a (small, text) file.
     Read(PathBuf),
+    /// The end of a text file that may be large.
+    Tail(PathBuf),
 }
 
 /// The bytes to type to the remote shell to ask `query` as request `id`.
@@ -25,6 +27,7 @@ pub fn encode_request(id: u64, query: &Query) -> Vec<u8> {
     let (operation, path) = match query {
         Query::List(path) => ("ls", path),
         Query::Read(path) => ("cat", path),
+        Query::Tail(path) => ("tail", path),
     };
     let mut request = REQUEST_KEY.to_vec();
     request.extend(format!("{id};{operation};").into_bytes());
@@ -49,6 +52,8 @@ mod tests {
         assert_eq!(request, b"\x1b[7717~12;ls;/srv/mi sitio\x1e");
         let request = encode_request(3, &Query::Read(PathBuf::from("/etc/hosts")));
         assert_eq!(request, b"\x1b[7717~3;cat;/etc/hosts\x1e");
+        let request = encode_request(4, &Query::Tail(PathBuf::from("/root/.bash_history")));
+        assert_eq!(request, b"\x1b[7717~4;tail;/root/.bash_history\x1e");
     }
 
     #[test]

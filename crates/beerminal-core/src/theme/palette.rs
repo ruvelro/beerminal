@@ -14,6 +14,17 @@ pub struct Palette {
 }
 
 impl Palette {
+    /// The colors of the tab bar: a strip a little apart from the
+    /// background, with subdued text for the tabs that are not shown.
+    #[must_use]
+    pub fn tab_bar_style(&self) -> crate::screen::TabBarStyle {
+        crate::screen::TabBarStyle {
+            bar: self.background.mixed(self.foreground, 10),
+            muted: self.foreground.mixed(self.background, 45),
+            accent: self.ansi[3],
+        }
+    }
+
     /// The built-in dark theme used until user themes are loaded.
     #[must_use]
     pub const fn default_dark() -> Self {

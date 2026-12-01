@@ -1,6 +1,9 @@
 //! Tab completion at the prompt, including asking a remote shell about its files.
 
-use beerminal_core::completion::{complete, CompletionMenu, Environment, MenuAction, MenuOutcome};
+use beerminal_core::completion::{
+    complete, inline_suggestion, CompletionMenu, Environment, MenuAction, MenuOutcome,
+};
+use beerminal_core::history::{entries_to_import, parse_zsh_history};
 use beerminal_core::keys::{Key, KeyPress, Modifiers, NamedKey};
 use beerminal_core::ports::{SessionError, TerminalSession};
 use beerminal_core::remote::{encode_request, RemoteFiles};
@@ -11,6 +14,8 @@ use super::prompt::{Editing, InputMode, PromptController};
 
 /// How many candidates the completion menu shows at a time.
 const MENU_ROWS: usize = 8;
+/// How many commands of a remote shell's history are imported at most.
+const MAX_REMOTE_IMPORT: usize = 2_000;
 
 impl PromptController {
     /// Completes the word under the cursor. Returns `false` if there is
@@ -47,6 +52,26 @@ impl PromptController {
         }
         editing.menu = Some(CompletionMenu::new(completion, &original, &current));
         true
+    }
+
+    /// The completion to show dimmed after the cursor: the likeliest way to
+    /// finish the argument being typed, on this machine or on a server.
+    pub(super) fn inline_completion(&self, editing: &Editing) -> Option<String> {
+        let buffer = editing.editor.buffer();
+        let text = buffer.text();
+        let idle = editing.menu.is_none() && editing.search.is_none();
+        if !idle || !buffer.cursor_at_end() || text.is_empty() || text.contains('\n') {
+            return None;
+        }
+        let env = Environment {
+            cwd: editing.cwd.as_deref(),
+            home: self.home_for(editing),
+            files: self.files_for(editing),
+            commands: &self.command_names,
+            variables: &self.variables,
+        };
+        let history = self.history.list().entries().iter().map(|entry| entry.command.as_str());
+        inline_suggestion(text, &env, history)
     }
 
     /// Lets the completion menu handle a key. Returns `false` when the menu
@@ -98,6 +123,7 @@ impl PromptController {
             return;
         };
         let known = editing.remote.as_mut().is_some_and(|remote| remote.answer(id, data));
+        self.import_remote_history(&mut editing);
         let ready = editing.remote.as_ref().is_some_and(|remote| !remote.is_waiting());
         if known && ready && editing.completion_pending {
             self.complete(&mut editing);
@@ -105,14 +131,55 @@ impl PromptController {
         self.input = InputMode::Editing(editing);
     }
 
+    /// Imports the remote shell's own history once its file has arrived,
+    /// so the arrow keys have something to offer on a server from day one.
+    fn import_remote_history(&mut self, editing: &mut Editing) {
+        let Some((host, path)) = editing.pending_import.take() else { return };
+        let answer = editing.remote.as_ref().and_then(|remote| remote.tail(&path));
+        let Some(content) = answer else {
+            // Not answered yet: keep waiting.
+            editing.pending_import = Some((host, path));
+            return;
+        };
+        let entries = entries_to_import(
+            history_lines(content.unwrap_or_default()),
+            self.history.redacts(),
+            MAX_REMOTE_IMPORT,
+        );
+        // An unreadable file imports nothing, and is not asked for again.
+        let imported = self.history.import(&host, &entries);
+        let entered = imported.and_then(|()| self.history.enter_host(&host));
+        self.note(entered);
+    }
+
     /// Moves the queries the remote file cache wants into the outbox.
     /// Returns whether there were any.
     fn collect_queries(&mut self, editing: &mut Editing) -> bool {
         let Some(remote) = &mut editing.remote else { return false };
+        // Asking for the history file is what makes it be requested.
+        if let Some((_, path)) = &editing.pending_import {
+            let _ = remote.tail(path);
+        }
         let requests = remote.take_requests();
         self.outbox.extend(requests.iter().map(|(id, query)| encode_request(*id, query)));
         !requests.is_empty()
     }
+}
+
+/// The commands in a shell history file. The tail of a file may start in
+/// the middle of a line, which is dropped, and bash's `#timestamp` lines
+/// are not commands.
+fn history_lines(content: &str) -> Vec<(String, i64)> {
+    let whole = content.split_once('\n').map_or("", |(_, rest)| rest);
+    parse_zsh_history(whole.as_bytes())
+        .into_iter()
+        .filter(|(command, _)| !is_bash_timestamp(command))
+        .collect()
+}
+
+fn is_bash_timestamp(line: &str) -> bool {
+    line.strip_prefix('#')
+        .is_some_and(|rest| !rest.is_empty() && rest.bytes().all(|byte| byte.is_ascii_digit()))
 }
 
 pub(super) fn is_plain_tab(press: &KeyPress) -> bool {

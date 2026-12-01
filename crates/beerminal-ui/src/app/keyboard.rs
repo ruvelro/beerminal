@@ -61,7 +61,7 @@ impl Running {
         match command {
             AppCommand::Copy => self.copy_selection(),
             AppCommand::Paste => self.paste()?,
-            AppCommand::CloseWindow => return self.close_active_tab(),
+            AppCommand::CloseWindow => self.dismiss_active_tab()?,
             AppCommand::ZoomIn => self.zoom(Some(1))?,
             AppCommand::ZoomOut => self.zoom(Some(-1))?,
             AppCommand::ZoomReset => self.zoom(None)?,

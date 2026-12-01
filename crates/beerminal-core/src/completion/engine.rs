@@ -46,6 +46,13 @@ pub fn complete(line: &str, cursor: usize, env: &Environment<'_>) -> Option<Comp
 }
 
 impl Completion {
+    /// Whether every candidate starts with what was typed, so that it can
+    /// be shown as a continuation of it.
+    #[must_use]
+    pub fn matches_prefix(&self) -> bool {
+        self.exact_prefix
+    }
+
     /// The text to put in place of the word for `candidate`. When `finished`,
     /// the word is closed: its quote, and a space unless more is expected.
     #[must_use]

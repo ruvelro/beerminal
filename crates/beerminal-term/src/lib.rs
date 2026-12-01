@@ -8,6 +8,7 @@
 mod convert;
 mod dimensions;
 mod emulator;
+mod find;
 mod integration;
 mod io;
 mod listener;

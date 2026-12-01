@@ -46,14 +46,15 @@ fn split_word(text: &str) -> Option<(&str, &str)> {
 }
 
 /// The candidate nearest to `word`, when it is near enough and no other
-/// candidate is just as near.
+/// candidate is just as likely. Among equally near ones, the same letters in
+/// another order win (the commonest slip), then the same first letter.
 fn closest<'a>(word: &str, candidates: impl Iterator<Item = &'a str>) -> Option<&'a str> {
     let length = word.chars().count();
     if length < 2 {
         return None;
     }
     let tolerance = if length <= 4 { 1 } else { 2 };
-    let mut best: Option<(usize, &str)> = None;
+    let mut best: Option<(Likeness, &str)> = None;
     let mut tied = false;
     for candidate in candidates {
         if candidate.chars().count().abs_diff(length) > tolerance {
@@ -63,16 +64,34 @@ fn closest<'a>(word: &str, candidates: impl Iterator<Item = &'a str>) -> Option<
         if distance == 0 || distance > tolerance {
             continue;
         }
+        let likeness = (distance, !same_letters(word, candidate), !same_start(word, candidate));
         match best {
-            Some((nearest, _)) if distance > nearest => {}
-            Some((nearest, other)) if distance == nearest => tied |= other != candidate,
+            Some((nearest, _)) if likeness > nearest => {}
+            Some((nearest, other)) if likeness == nearest => tied |= other != candidate,
             _ => {
-                best = Some((distance, candidate));
+                best = Some((likeness, candidate));
                 tied = false;
             }
         }
     }
     best.filter(|_| !tied).map(|(_, candidate)| candidate)
+}
+
+/// How unlike the word a candidate is; smaller is likelier. The distance
+/// comes first, then whether the letters differ, then the first letter.
+type Likeness = (usize, bool, bool);
+
+fn same_letters(a: &str, b: &str) -> bool {
+    let sorted = |text: &str| {
+        let mut chars: Vec<char> = text.chars().collect();
+        chars.sort_unstable();
+        chars
+    };
+    sorted(a) == sorted(b)
+}
+
+fn same_start(a: &str, b: &str) -> bool {
+    a.chars().next() == b.chars().next()
 }
 
 #[cfg(test)]
@@ -89,6 +108,14 @@ mod tests {
         assert_eq!(correct_line("gti status", 127, &known).as_deref(), Some("git status"));
         assert_eq!(correct_line("  dokcer ps -a", 127, &known).as_deref(), Some("docker ps -a"));
         assert_eq!(correct_line("sl", 127, &known).as_deref(), Some("ls"));
+    }
+
+    #[test]
+    fn swapped_letters_beat_other_slips_just_as_near() {
+        let known = commands(&["git", "gtf", "ti", "gtk4", "uti"]);
+        assert_eq!(correct_line("gti status", 127, &known).as_deref(), Some("git status"));
+        let known = commands(&["cat", "bat", "cut"]);
+        assert_eq!(correct_line("cta", 127, &known).as_deref(), Some("cat"));
     }
 
     #[test]

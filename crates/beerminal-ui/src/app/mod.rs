@@ -3,6 +3,7 @@
 mod assist;
 #[cfg(test)]
 mod assist_tests;
+mod assist_view;
 mod assist_window;
 mod find;
 mod keyboard;
@@ -15,8 +16,10 @@ mod palette;
 mod paste;
 mod prompt;
 mod prompt_complete;
+mod prompt_keys;
 #[cfg(test)]
 mod prompt_tests;
+mod prompt_view;
 mod prompt_window;
 mod running;
 mod settings;

@@ -44,6 +44,7 @@ impl Config {
                 self.notify_after_seconds = number_in(key, value, 0.0, max)?.round() as u32;
             }
             "session.restore" => self.restore_session = flag(key, value)?,
+            "tabs.always_show_bar" => self.tab_bar_always = flag(key, value)?,
             _ => match key.strip_prefix("snippets.") {
                 Some(name) => self.add_snippet(key, name, value)?,
                 None => return Err(ConfigError::UnknownKey(key.to_owned())),

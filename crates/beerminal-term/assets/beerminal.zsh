@@ -67,7 +67,7 @@ __beerminal_names() {
 }
 
 # Answers a question about files. The terminal asks by typing a key sequence
-# bound to this widget, followed by "<id>;<ls|cat>;<path>" and a record
+# bound to this widget, followed by "<id>;<ls|cat|tail>;<path>" and a record
 # separator; the answer goes back as a mark. Nothing is shown or executed:
 # the path is only listed or read, never evaluated.
 __beerminal_query() {
@@ -106,6 +106,12 @@ __beerminal_query() {
                 zstat -A size +size -- "$target" 2>/dev/null && (( size[1] <= 262144 )); then
                 data="$(<"$target")"
                 ok=1
+            fi
+            ;;
+        tail)
+            # The end of a file that may be large (the shell's history).
+            if [[ -f "$target" && -r "$target" ]]; then
+                data="$(command tail -c 131072 -- "$target" 2>/dev/null)" && ok=1
             fi
             ;;
     esac

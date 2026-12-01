@@ -11,6 +11,10 @@ if ! command -v cargo >/dev/null 2>&1; then
     export PATH
 fi
 
+# Tools installed with `cargo install` (cargo-deny, cargo-audit) live here.
+PATH="$HOME/.cargo/bin:$PATH"
+export PATH
+
 step() {
     printf '\n==> %s\n' "$1"
 }

@@ -1,7 +1,7 @@
 //! Opening, closing and switching tabs, and routing events to them.
 
 use beerminal_core::ports::SessionEvent;
-use beerminal_core::screen::{sanitize_title, GridSize, TabLabel};
+use beerminal_core::screen::{sanitize_title, GridSize, TabBarHit, TabLabel};
 use beerminal_core::shell::ShellEvent;
 
 use super::mouse::MouseState;
@@ -12,7 +12,7 @@ use crate::error::UiError;
 impl Running {
     /// Whether the row of tabs is shown: only when there is a choice.
     pub(super) fn bar_visible(&self) -> bool {
-        !self.others.is_empty()
+        self.settings.config.tab_bar_always || !self.others.is_empty()
     }
 
     pub(super) fn tab_count(&self) -> usize {
@@ -55,7 +55,6 @@ impl Running {
         let tab = self.tab_factory.open(TabRequest {
             settings: &self.settings,
             palette: &palette,
-            // With a second tab the bar is always there.
             grid: GridSize::new(window.cols, window.rows.saturating_sub(1)),
             cell: self.renderer.layout().cell,
             ai_provider: self.ai_provider.clone(),
@@ -87,8 +86,8 @@ impl Running {
         self.select_tab(target as usize)
     }
 
-    /// Closes the tab `id`. Returns `true` when it was the last one and the
-    /// window must close.
+    /// Removes the tab `id` (its shell ended, or the user dismissed it).
+    /// Returns `true` when it was the last one and the window must close.
     pub(super) fn close_tab(&mut self, id: TabId) -> Result<bool, UiError> {
         if self.tab.id == id {
             if self.others.is_empty() {
@@ -110,16 +109,35 @@ impl Running {
         Ok(false)
     }
 
-    pub(super) fn close_active_tab(&mut self) -> Result<bool, UiError> {
-        self.close_tab(self.tab.id)
+    /// Closes the tab `id` because the user asked to. The window never
+    /// closes this way: closing the only tab leaves a fresh one in its place.
+    pub(super) fn dismiss_tab(&mut self, id: TabId) -> Result<(), UiError> {
+        if self.tab.id == id && self.others.is_empty() {
+            self.open_tab(None)?;
+        }
+        self.close_tab(id).map(drop)
     }
 
-    /// A click on the tab bar at `column`.
-    pub(super) fn click_tab_bar(&mut self, column: u16) -> Result<(), UiError> {
-        match self.tab_bar.as_ref().and_then(|bar| bar.tab_at(column)) {
-            Some(index) => self.select_tab(index),
-            None => Ok(()),
+    pub(super) fn dismiss_active_tab(&mut self) -> Result<(), UiError> {
+        self.dismiss_tab(self.tab.id)
+    }
+
+    /// A click on the tab bar at `column`; `middle` for the middle button,
+    /// which closes the tab under it.
+    pub(super) fn click_tab_bar(&mut self, column: u16, middle: bool) -> Result<(), UiError> {
+        let hit = self.tab_bar.as_ref().and_then(|bar| bar.hit(column));
+        match (hit, middle) {
+            (Some(TabBarHit::Close(index)), _) | (Some(TabBarHit::Tab(index)), true) => {
+                let id = self.ordered_tabs().nth(index).map(|tab| tab.id);
+                if let Some(id) = id {
+                    self.dismiss_tab(id)?;
+                }
+            }
+            (Some(TabBarHit::Tab(index)), false) => self.select_tab(index)?,
+            (Some(TabBarHit::NewTab), false) => self.new_tab()?,
+            (Some(TabBarHit::NewTab), true) | (None, _) => {}
         }
+        Ok(())
     }
 
     /// The visible tab or the set of tabs changed: adjust the window to it.

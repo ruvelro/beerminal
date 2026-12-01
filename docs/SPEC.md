@@ -48,9 +48,22 @@ revisa antes de seguir.
 
 Con tres pestañas abiertas (2026-12-01): CPU en reposo 0,0 % y 33 MB de RAM.
 
-El arranque y el pico de memoria vienen de inicializar el dispositivo gráfico (wgpu/Metal), no de
-las fuentes: cargarlas y medirlas tarda menos de 1 ms. Bajarlos exige cambiar la forma de inicializar
-la GPU o el renderizador; queda como decisión abierta (pregunta 7).
+Desglose del arranque (2026-12-01, primer fotograma a los 156–157 ms con la ventana delante):
+
+| Fase | Tiempo |
+|---|---|
+| Preparar adaptadores (`main`) | 3 ms |
+| Crear el bucle de eventos (AppKit, vía winit) | 62 ms |
+| Hasta que macOS da la aplicación por lanzada | 44 ms |
+| Crear la ventana | 27 ms |
+| Dispositivo gráfico, fuentes y primera pestaña | 7 ms |
+| Primer dibujo y presentación | 14 ms |
+
+Unos 133 ms son de AppKit y winit y unos 10 ms son código propio. El objetivo de 150 ms no es
+alcanzable sin sustituir la capa de ventana; se deja como está y el objetivo pasa a ser no
+añadir trabajo propio al arranque.
+
+El pico de memoria viene de inicializar el dispositivo gráfico (wgpu/Metal), no de las fuentes.
 
 Medidas de diseño: redibujado solo ante cambios (daño), scroll acotado y configurable, sin runtime
 asíncrono (hilos + canales), índices (PATH, historial) cargados de forma perezosa, dependencias mínimas.
@@ -471,7 +484,9 @@ Cada hito termina con algo usable y con las mediciones del apartado 2 repetidas.
   comprueba la forma de la petición) y el panel de respuesta dibujado en la ventana.
 - **Pestañas (M7):** cada pestaña tiene su sesión, su editor, su historial en memoria, su
   asistente y sus avisos; la base de datos del historial es compartida. La barra solo aparece con
-  dos o más pestañas y ocupa la primera fila. Una pestaña nueva se abre en el directorio de la
+  dos o más pestañas y ocupa la primera fila (desde la revisión posterior se muestra siempre,
+  con un botón `+`, pestañas de igual ancho y `×` para cerrar; `tabs.always_show_bar = false`
+  vuelve a ocultarla con una sola pestaña). Una pestaña nueva se abre en el directorio de la
   actual. Las pestañas en segundo plano no se dibujan; se marcan con `•` cuando termina un comando,
   suena la campana o un servidor pregunta algo. El historial que otra pestaña añade se ve al
   cambiar de servidor o al abrir otra pestaña, no al instante.
@@ -496,6 +511,23 @@ Cada hito termina con algo usable y con las mediciones del apartado 2 repetidas.
 - **Sin verificar en M7:** en la ventana real solo se han comprobado la barra de pestañas, la
   restauración y el guardado al salir. Los atajos (`⌘T`, `⌘F`, `⌘P`), el clic en la barra y las
   notificaciones no se han probado a mano; su lógica tiene pruebas automáticas.
+- **Cerrar pestañas:** `⌘W`, la `×` y el botón central nunca cierran la ventana: al cerrar la
+  única pestaña queda una nueva. La ventana se cierra con `⌘Q`, el botón rojo o cuando termina
+  la shell de la última pestaña (`exit`). La barra se dibuja más alta que una fila de texto y la
+  pestaña activa toma el color del terminal.
+- **Historial en servidores:** la primera vez que se integra la shell de un servidor se importa
+  el final de su archivo de historial (128 KB como mucho, 2000 comandos) con una consulta `tail`
+  autenticada; antes el historial de un servidor empezaba vacío.
+- **Sugerencia de argumentos:** si el historial no ofrece nada, tras el cursor se muestra
+  atenuado el final del candidato más probable para el argumento (ruta, subcomando, rama…):
+  primero los usados en comandos anteriores, luego los directorios. `→` lo acepta, un tramo de
+  ruta cada vez. Funciona también en servidores, con las mismas consultas que Tab. Sin ninguna
+  letra del nombre escrita solo se ofrece algo ya usado.
+- **Sugerencia del historial:** `→` acepta un argumento cada vez (hasta el siguiente espacio);
+  `⌥→` una palabra y `⌘→`, Fin o `⌃E` el resto entero.
+- **Dependencias:** `cargo audit` avisa de `lru 0.16` (fallo de solidez en `pop`, llega por
+  glyphon 0.12) y de `ttf-parser` sin mantenimiento; ninguno tiene arreglo sin cambiar de versión
+  de glyphon. `webpki-roots` usa la licencia CDLA-Permissive-2.0, permitida en `deny.toml`.
 - **Pendiente de M1:** campana, importador de temas, subrayado de
   enlaces al pasar el ratón, desplazamiento automático al seleccionar más allá del borde.
 - **Mensajes:** los avisos de configuración mezclan español con el detalle del error en inglés.
@@ -507,6 +539,6 @@ Cada hito termina con algo usable y con las mediciones del apartado 2 repetidas.
 3. **Licencia del proyecto** (propuesta: MIT; todo el código es propio, sin copiar de Warp).
 4. **Compatibilidad:** versión mínima de macOS y si se soporta Intel además de Apple Silicon.
 5. **Redacción en el historial:** activada por defecto (propuesta) o solo al enviar a la IA.
-7. **Arranque:** el primer fotograma tarda 168–215 ms frente al objetivo de 150 ms. Aceptarlo, o
-   dedicar un hito a un renderizador más directo sobre Metal.
+7. **Arranque:** resuelta el 2026-12-01: el primer fotograma tarda unos 157 ms y casi todo es
+   AppKit y winit (ver el desglose en la sección 2); un renderizador distinto no lo cambiaría.
 6. **Orden de M7:** si las pestañas y paneles deben adelantarse a M1–M2 para poder usarlo a diario antes.

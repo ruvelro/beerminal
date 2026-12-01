@@ -501,6 +501,8 @@ fn each_server_has_its_own_history_and_local_files_are_not_offered_there() {
         fs::write(home.join("bin/ssh"), FAKE_SSH).unwrap();
         fs::set_permissions(home.join("bin/ssh"), fs::Permissions::from_mode(0o755)).unwrap();
         fs::write(home.join("servidor/.bashrc"), "PS1='remoto> '\n").unwrap();
+        let old = "echo cortado\n#1700000000\necho de-otro-dia\n";
+        fs::write(home.join("servidor/.bash_history"), old).unwrap();
         fs::write(home.join("servidor/informe remoto.txt"), "x").unwrap();
         fs::create_dir_all(home.join("servidor/.git/refs/heads")).unwrap();
         fs::write(home.join("servidor/.git/HEAD"), "ref: refs/heads/main\n").unwrap();
@@ -511,11 +513,18 @@ fn each_server_has_its_own_history_and_local_files_are_not_offered_there() {
     let Some(mut harness) = Harness::prepared("remote", zshrc, prepare) else { return };
     harness.run("echo solo-local");
 
-    // Connect: the next prompt is the server's, with an empty history of its own.
+    // Connect: the next prompt is the server's, with a history of its own
+    // that starts with what the server's shell had saved.
     harness.run("ssh servidor");
     assert!(harness.screen().contains("remoto>"), "{}", harness.screen());
+    harness.settle();
     harness.named(NamedKey::Up, Modifiers::NONE);
-    assert_eq!(harness.prompt.line(), Some(""), "nothing local is offered on the server");
+    assert_eq!(harness.prompt.line(), Some("echo de-otro-dia"), "imported from the server");
+    harness.named(NamedKey::Up, Modifiers::NONE);
+    assert_eq!(harness.prompt.line(), Some("echo de-otro-dia"), "nothing local, no timestamps");
+    harness.named(NamedKey::Down, Modifiers::NONE);
+    harness.named(NamedKey::Down, Modifiers::NONE);
+    assert_eq!(harness.prompt.line(), Some(""));
     harness.run("echo solo-remoto");
     harness.named(NamedKey::Up, Modifiers::NONE);
     assert_eq!(harness.prompt.line(), Some("echo solo-remoto"));
@@ -556,9 +565,17 @@ fn each_server_has_its_own_history_and_local_files_are_not_offered_there() {
     );
     harness.named(NamedKey::Backspace, COMMAND);
 
+    // A typo is fixed against the commands of the server's shell.
+    harness.run("ehco remoto");
+    assert_eq!(harness.session.last_block().unwrap().exit_code, Some(127));
+    assert!(harness.cursor_row(true).starts_with("remoto> echo remoto"), "{}", harness.screen());
+    harness.named(NamedKey::Right, Modifiers::NONE);
+    assert_eq!(harness.prompt.line(), Some("echo remoto"));
+    harness.named(NamedKey::Backspace, COMMAND);
+
     let remote = harness.session.last_block().unwrap().context;
     assert_eq!(remote.scope, beerminal_core::shell::ShellScope::Remote);
-    assert_eq!(harness.stored_commands(), ["echo solo-remoto"]);
+    assert_eq!(harness.stored_commands(), ["ehco remoto", "echo solo-remoto", "echo de-otro-dia"]);
 
     // Back home, the local history is intact and has nothing from the server.
     harness.run("exit");
@@ -589,10 +606,12 @@ fn a_mistyped_command_is_offered_fixed_at_the_next_prompt() {
     harness.run("ehco hola");
     assert_eq!(harness.session.last_block().unwrap().exit_code, Some(127));
     assert_eq!(harness.cursor_row(true), "listo> echo hola", "offered as a suggestion");
+    assert!(harness.screen().contains("¿Querías decir «echo hola»?"), "{}", harness.screen());
     assert_eq!(harness.prompt.line(), Some(""), "nothing is typed for the user");
 
     harness.named(NamedKey::Right, Modifiers::NONE);
     assert_eq!(harness.prompt.line(), Some("echo hola"));
+    assert!(!harness.screen().contains("¿Querías decir"), "the question goes with the offer");
     harness.enter();
     assert!(harness.screen().contains("\nhola\n"), "{}", harness.screen());
     assert_eq!(harness.cursor_row(true), "listo>", "a command that worked needs no fix");
@@ -601,4 +620,29 @@ fn a_mistyped_command_is_offered_fixed_at_the_next_prompt() {
     harness.type_text("x");
     harness.named(NamedKey::Backspace, Modifiers::NONE);
     assert_eq!(harness.cursor_row(true), "listo>", "typing anything dismisses the offer");
+}
+
+#[test]
+fn the_likeliest_path_is_offered_while_typing_and_right_takes_it() {
+    let prepare = |home: &Path| {
+        fs::create_dir_all(home.join("proyectos/web")).unwrap();
+        fs::write(home.join("proyectos/leeme.txt"), "x").unwrap();
+    };
+    let Some(mut harness) = Harness::prepared("inline", "", prepare) else { return };
+    harness.type_text("cd pro");
+    assert_eq!(harness.cursor_row(true), "listo> cd proyectos/", "offered dimmed");
+    assert_eq!(harness.prompt.line(), Some("cd pro"));
+    harness.named(NamedKey::Right, Modifiers::NONE);
+    assert_eq!(harness.prompt.line(), Some("cd proyectos/"), "one directory per press");
+    assert_eq!(harness.cursor_row(true), "listo> cd proyectos/", "nothing typed of the next one");
+    harness.type_text("w");
+    assert_eq!(harness.cursor_row(true), "listo> cd proyectos/web/");
+    harness.named(NamedKey::Right, Modifiers::NONE);
+    harness.enter();
+    assert_eq!(harness.session.last_block().unwrap().exit_code, Some(0));
+
+    // A command typed before still comes first, whole.
+    harness.run("cd ../..");
+    harness.type_text("cd p");
+    assert_eq!(harness.cursor_row(true), "listo> cd proyectos/web/", "from the history");
 }

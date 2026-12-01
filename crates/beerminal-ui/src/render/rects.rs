@@ -24,6 +24,7 @@ pub(crate) fn collect_rects(
     out: &mut Vec<Rect>,
 ) {
     out.clear();
+    push_header_strip(snapshot, palette, layout, out);
     for row in 0..snapshot.size().rows {
         for (col, cell) in snapshot.row(row).iter().enumerate() {
             push_cell_rects(cell, col as f32, f32::from(row), palette, layout, out);
@@ -44,11 +45,13 @@ fn push_cell_rects(
     out: &mut Vec<Rect>,
 ) {
     let colors = resolve_cell_colors(cell, palette);
-    let (x, y) = (col * layout.cell.width, row * layout.cell.height);
-    let (width, height) = (layout.cell.width, layout.cell.height);
+    let (x, y) = (col * layout.cell.width, layout.row_top(row));
+    let (width, height) = (layout.cell.width, layout.row_height(row));
+    let in_header = layout.header_extra > 0.0 && row < 1.0;
     let stroke = layout.stroke();
 
-    if colors.background != palette.background {
+    // Over the header strip even the default background has to be painted.
+    if colors.background != palette.background || in_header {
         out.push(Rect { x, y, width, height, color: colors.background });
     }
     if cell.flags.contains(CellFlags::HIDDEN) {
@@ -62,6 +65,29 @@ fn push_cell_rects(
         let y = y + (height / 2.0).floor();
         out.push(Rect { x, y, width, height: stroke, color: colors.foreground });
     }
+}
+
+/// With a tab bar, its color fills the window's top edge and side margins
+/// too, so the bar spans the whole width instead of floating in the padding.
+fn push_header_strip(
+    snapshot: &ScreenSnapshot,
+    palette: &Palette,
+    layout: &Layout,
+    out: &mut Vec<Rect>,
+) {
+    let Some(last) = snapshot.row(0).last().filter(|_| layout.header_extra > 0.0) else {
+        return;
+    };
+    // The bar ends in blank cells of its own color; one more cell covers
+    // the partial column a window can have at its right edge.
+    let columns = f32::from(snapshot.size().cols) + 1.0;
+    out.push(Rect {
+        x: -layout.padding,
+        y: -layout.padding,
+        width: columns * layout.cell.width + 2.0 * layout.padding,
+        height: layout.padding + layout.row_height(0.0),
+        color: resolve_cell_colors(last, palette).background,
+    });
 }
 
 /// A bar in the left margin next to every row of a command block, red if
@@ -78,7 +104,7 @@ fn push_block_mark(span: &BlockSpan, palette: &Palette, layout: &Layout, out: &m
     };
     let x = -((layout.padding + width) / 2.0).round();
     for row in span.first_row..=span.last_row {
-        let y = f32::from(row) * layout.cell.height;
+        let y = layout.row_top(f32::from(row));
         out.push(Rect { x, y, width, height: layout.cell.height, color });
     }
 }
@@ -94,7 +120,7 @@ fn push_thin_cursor(
         return;
     };
     let x = f32::from(cursor.point.col) * layout.cell.width;
-    let y = f32::from(cursor.point.row) * layout.cell.height;
+    let y = layout.row_top(f32::from(cursor.point.row));
     let stroke = layout.stroke() * 2.0;
     let color = palette.cursor;
     match cursor.shape {
@@ -114,8 +140,12 @@ mod tests {
     use super::*;
     use beerminal_core::screen::{CellPixels, Color, Cursor, GridPoint, GridSize};
 
-    const LAYOUT: Layout =
-        Layout { cell: CellPixels { width: 10.0, height: 20.0 }, font_px: 16.0, padding: 0.0 };
+    const LAYOUT: Layout = Layout {
+        cell: CellPixels { width: 10.0, height: 20.0 },
+        font_px: 16.0,
+        padding: 0.0,
+        header_extra: 0.0,
+    };
 
     fn collect(snapshot: &ScreenSnapshot) -> Vec<Rect> {
         let mut rects = Vec::new();

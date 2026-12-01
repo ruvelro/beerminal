@@ -5,30 +5,20 @@ use std::collections::HashMap;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use beerminal_core::completion::CompletionMenu;
 use beerminal_core::correction::correct_line;
-use beerminal_core::highlight::highlight;
 use beerminal_core::history::{
-    entries_to_import, format_result, parse_zsh_history, search_action, HistoryList, HistorySearch,
-    HistoryService, HostKey, SearchOutcome,
+    entries_to_import, parse_zsh_history, HistoryList, HistorySearch, HistoryService, HostKey,
 };
-use beerminal_core::input::{
-    editor_command, overlay_editor, styled_line, EditorCommand, EditorOutcome, LineEditor, ShellKey,
-};
-use beerminal_core::keys::{encode_key, Key, KeyPress, Modifiers, NamedKey};
-use beerminal_core::paste::encode_paste;
-use beerminal_core::ports::{
-    FileSystem, HistoryError, ScrollRequest, SessionError, TerminalSession,
-};
+use beerminal_core::input::LineEditor;
+use beerminal_core::keys::KeyPress;
+use beerminal_core::ports::{FileSystem, HistoryError, SessionError, TerminalSession};
 use beerminal_core::remote::RemoteFiles;
-use beerminal_core::screen::{overlay_panel, PanelLine, PanelTone, ScreenSnapshot, TerminalModes};
+use beerminal_core::screen::TerminalModes;
 use beerminal_core::shell::{ShellContext, ShellEvent, ShellScope};
 
-use super::lookup::ShellLookup;
-use super::messages::{SEARCH_HINT, SEARCH_TITLE};
-use super::prompt_complete::{is_plain_tab, menu_lines};
+use super::prompt_keys::unix_now;
 
 /// Largest shell history file that will be imported.
 const MAX_IMPORT_BYTES: u64 = 32 * 1024 * 1024;
@@ -57,9 +47,11 @@ pub(crate) struct Editing {
     pub(super) remote_home: Option<PathBuf>,
     /// Tab was pressed and the answer depends on queries still in flight.
     pub(super) completion_pending: bool,
+    /// A remote shell's history file still to be imported, once it arrives.
+    pub(super) pending_import: Option<(HostKey, PathBuf)>,
     /// The previous command with its typo fixed, offered while the line is empty.
     pub(super) correction: Option<String>,
-    checked_paths: RefCell<HashMap<String, bool>>,
+    pub(super) checked_paths: RefCell<HashMap<String, bool>>,
 }
 
 /// What the prompt did with a key.
@@ -77,7 +69,7 @@ pub(crate) enum KeyResult {
 /// and key presses into edits, history updates and input for the shell.
 pub(crate) struct PromptController {
     pub(super) input: InputMode,
-    history: HistoryService,
+    pub(super) history: HistoryService,
     pub(super) files: Arc<dyn FileSystem>,
     pub(super) home: Option<PathBuf>,
     /// Names the shell accepts as commands, for highlighting.
@@ -209,51 +201,6 @@ impl PromptController {
         Ok(KeyResult::Edited)
     }
 
-    /// Draws the edited line, and the search panel if open, over `snapshot`.
-    pub(crate) fn overlay(&self, snapshot: &mut ScreenSnapshot) {
-        let InputMode::Editing(editing) = &self.input else {
-            return;
-        };
-        if snapshot.modes.alternate_screen {
-            return;
-        }
-        let history = self.history.list();
-        let buffer = editing.editor.buffer();
-        let lookup = ShellLookup {
-            names: &self.command_names,
-            files: self.files_for(editing),
-            cwd: editing.cwd.as_deref(),
-            home: self.home_for(editing),
-            checked_paths: &editing.checked_paths,
-        };
-        let tokens = highlight(buffer.text(), &lookup);
-        let correction = editing.correction.as_deref().filter(|_| buffer.text().is_empty());
-        let suggestion = editing.editor.suggestion(history).or(correction);
-        let (chars, cursor) = styled_line(buffer.text(), buffer.cursor(), &tokens, suggestion);
-        overlay_editor(snapshot, &chars, cursor);
-
-        if let Some(menu) = &editing.menu {
-            overlay_panel(snapshot, &menu_lines(menu));
-        }
-        if let Some(search) = &editing.search {
-            let now = unix_now();
-            let mut lines: Vec<PanelLine> = search
-                .results(history)
-                .iter()
-                .enumerate()
-                .rev()
-                .map(|(index, entry)| PanelLine {
-                    text: format_result(entry, now),
-                    selected: index == search.selected(),
-                    tone: PanelTone::Normal,
-                })
-                .collect();
-            let title = format!("{SEARCH_TITLE} {}▏   {SEARCH_HINT}", search.query());
-            lines.push(PanelLine { text: title, selected: false, tone: PanelTone::Muted });
-            overlay_panel(snapshot, &lines);
-        }
-    }
-
     /// This machine's file system.
     pub(crate) fn local_files(&self) -> &dyn FileSystem {
         self.files.as_ref()
@@ -277,11 +224,14 @@ impl PromptController {
     }
 
     fn prompt_ready(&mut self, context: &ShellContext) {
-        if let Some(host) = HostKey::from_context(context) {
-            let loaded = self.load_history(&host, context);
+        let host = HostKey::from_context(context);
+        if let Some(host) = &host {
+            let loaded = self.load_history(host, context);
             self.note(loaded);
         }
         let remote = context.scope == ShellScope::Remote;
+        let pending_import =
+            host.filter(|_| remote).and_then(|host| self.remote_import(host, context));
         self.input = InputMode::Editing(Box::new(Editing {
             editor: LineEditor::default(),
             search: None,
@@ -290,9 +240,22 @@ impl PromptController {
             remote: remote.then(RemoteFiles::default),
             remote_home: context.home.as_deref().filter(|_| remote).map(PathBuf::from),
             completion_pending: false,
+            pending_import,
             correction: self.correction.take(),
             checked_paths: RefCell::new(HashMap::new()),
         }));
+    }
+
+    /// The history file of a remote shell whose history was never imported.
+    fn remote_import(
+        &mut self,
+        host: HostKey,
+        context: &ShellContext,
+    ) -> Option<(HostKey, PathBuf)> {
+        let path = context.history_file.as_deref().filter(|path| path.starts_with('/'))?;
+        let needed = self.history.needs_import(&host);
+        let needed = needed.map_err(|error| self.problem = Some(error)).unwrap_or(false);
+        needed.then(|| (host, PathBuf::from(path)))
     }
 
     /// Switches to `host`'s history, importing the shell's own the first time.
@@ -314,140 +277,9 @@ impl PromptController {
         self.history.enter_host(host)
     }
 
-    /// Applies a key to the line. Returns whether editing continues.
-    fn edit_key(
-        &mut self,
-        editing: &mut Editing,
-        press: &KeyPress,
-        session: &dyn TerminalSession,
-        modes: TerminalModes,
-    ) -> Result<bool, SessionError> {
-        // The fix for the last typo is offered once: any other key dismisses it.
-        let correction = editing.correction.take();
-        if is_plain_tab(press) && self.complete(editing) {
-            return Ok(true);
-        }
-        if let Some(fixed) = correction.filter(|_| accepts_correction(editing, press)) {
-            editing.editor.insert(&fixed);
-            return Ok(true);
-        }
-        let Some(command) = editor_command(press) else {
-            return hand_over(editing, press, session, modes);
-        };
-        match editing.editor.apply(command, self.history.list()) {
-            EditorOutcome::Changed | EditorOutcome::Unchanged => {}
-            EditorOutcome::Submit(text) => {
-                send_to_shell(session, submission(&text, modes))?;
-                return Ok(false);
-            }
-            EditorOutcome::Shell(key) => send_to_shell(session, vec![shell_key_byte(key)])?,
-            EditorOutcome::RemoveEntry(command) => {
-                let removed = self.history.remove(&command);
-                self.note(removed);
-                editing.editor.entry_removed(self.history.list());
-            }
-            EditorOutcome::OpenSearch => {
-                editing.search = Some(HistorySearch::new(editing.editor.buffer().text()));
-            }
-        }
-        Ok(true)
-    }
-
-    fn search_key(&mut self, editing: &mut Editing, press: &KeyPress) {
-        let (Some(search), Some(action)) = (&mut editing.search, search_action(press)) else {
-            return;
-        };
-        match search.apply(action, self.history.list()) {
-            SearchOutcome::Continue => {}
-            SearchOutcome::Close => editing.search = None,
-            SearchOutcome::Accept(command) => {
-                editing.editor.set_text(&command);
-                editing.search = None;
-            }
-            SearchOutcome::Remove(command) => {
-                let removed = self.history.remove(&command);
-                self.note(removed);
-                if let Some(search) = &mut editing.search {
-                    search.entry_removed(self.history.list());
-                }
-            }
-        }
-    }
-
-    fn note(&mut self, result: Result<(), HistoryError>) {
+    pub(super) fn note(&mut self, result: Result<(), HistoryError>) {
         if let Err(error) = result {
             self.problem = Some(error);
         }
     }
-}
-
-/// Sends input to the shell and returns the view to the live screen.
-pub(crate) fn send_to_shell(
-    session: &dyn TerminalSession,
-    bytes: Vec<u8>,
-) -> Result<(), SessionError> {
-    if bytes.is_empty() {
-        return Ok(());
-    }
-    session.clear_selection();
-    session.scroll(ScrollRequest::Bottom);
-    session.write_input(bytes)
-}
-
-/// The bytes that run `text`: the shell receives it as a paste followed by Enter.
-/// Whether `press` takes the offered correction: moving right on an empty line.
-fn accepts_correction(editing: &Editing, press: &KeyPress) -> bool {
-    editing.editor.buffer().text().is_empty()
-        && matches!(editor_command(press), Some(EditorCommand::Right | EditorCommand::LineEnd))
-}
-
-fn submission(text: &str, modes: TerminalModes) -> Vec<u8> {
-    let mut bytes =
-        if text.is_empty() { Vec::new() } else { encode_paste(text, modes.bracketed_paste) };
-    bytes.push(b'\r');
-    bytes
-}
-
-/// Gives the line and the key to the shell's own line editor, for keys this
-/// editor has no use for (Tab, Escape, function keys...). Returns whether
-/// editing continues here.
-fn hand_over(
-    editing: &Editing,
-    press: &KeyPress,
-    session: &dyn TerminalSession,
-    modes: TerminalModes,
-) -> Result<bool, SessionError> {
-    let Some(key_bytes) = encode_key(press, modes) else {
-        // Not a key the shell would receive either; ignore it.
-        return Ok(true);
-    };
-    let buffer = editing.editor.buffer();
-    let mut bytes = Vec::new();
-    if !buffer.is_empty() {
-        bytes.extend(encode_paste(buffer.text(), modes.bracketed_paste));
-        // Put the shell's cursor where ours was.
-        let left =
-            KeyPress { key: Key::Named(NamedKey::Left), modifiers: Modifiers::NONE, text: None };
-        let behind = buffer.text()[buffer.cursor()..].chars().count();
-        if let Some(left_bytes) = encode_key(&left, modes) {
-            bytes.extend(left_bytes.repeat(behind));
-        }
-    }
-    bytes.extend(key_bytes);
-    send_to_shell(session, bytes)?;
-    Ok(false)
-}
-
-fn shell_key_byte(key: ShellKey) -> u8 {
-    match key {
-        ShellKey::Interrupt => 0x03,
-        ShellKey::EndOfInput => 0x04,
-        ShellKey::ClearScreen => 0x0c,
-    }
-}
-
-fn unix_now() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |elapsed| i64::try_from(elapsed.as_secs()).unwrap_or(i64::MAX))
 }

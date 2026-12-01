@@ -45,9 +45,27 @@ pub(super) fn word_end_after(text: &str, from: usize) -> usize {
     chars.peek().map_or(text.len(), |(offset, _)| from + offset)
 }
 
+/// The end of the argument after byte offset `from`: the blanks before it
+/// and everything up to the next blank, so a whole path or option at once.
+pub(super) fn argument_end_after(text: &str, from: usize) -> usize {
+    let rest = &text[from..];
+    let start = rest.find(|ch: char| !ch.is_whitespace()).unwrap_or(rest.len());
+    let length = rest[start..].find(char::is_whitespace).unwrap_or(rest.len() - start);
+    from + start + length
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn arguments_end_at_the_next_blank() {
+        let text = "royectos/web --all  x";
+        assert_eq!(argument_end_after(text, 0), 12);
+        assert_eq!(&text[12..argument_end_after(text, 12)], " --all");
+        assert_eq!(argument_end_after(text, 18), text.len());
+        assert_eq!(argument_end_after("  ", 0), 2);
+    }
 
     #[test]
     fn words_and_punctuation_are_separate_stops() {

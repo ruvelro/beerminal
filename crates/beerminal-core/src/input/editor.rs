@@ -2,7 +2,7 @@
 
 use super::buffer::LineBuffer;
 use super::command::EditorCommand;
-use super::words::word_end_after;
+use super::words::{argument_end_after, word_end_after};
 use crate::highlight::is_incomplete;
 use crate::history::HistoryList;
 
@@ -48,6 +48,16 @@ pub struct LineEditor {
     browsing: Option<Browsing>,
     /// The last change was typing, so further typing joins the same undo step.
     typing: bool,
+}
+
+/// How much of the suggestion a key takes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Accept {
+    /// Up to the next change between letters and punctuation.
+    Word,
+    /// Up to the next blank: a whole path or option.
+    Argument,
+    All,
 }
 
 impl LineEditor {
@@ -123,8 +133,8 @@ impl LineEditor {
             EditorCommand::Left => self.moved(LineBuffer::move_left),
             EditorCommand::WordLeft => self.moved(LineBuffer::move_word_left),
             EditorCommand::LineStart => self.moved(LineBuffer::move_line_start),
-            EditorCommand::Right => self.right_or_accept(history, false),
-            EditorCommand::WordRight => self.right_or_accept(history, true),
+            EditorCommand::Right => self.right_or_accept(history, Accept::Argument),
+            EditorCommand::WordRight => self.right_or_accept(history, Accept::Word),
             EditorCommand::LineEnd => self.end_or_accept(history),
             EditorCommand::Up => self.up(history),
             EditorCommand::Down => self.down(history),
@@ -191,15 +201,20 @@ impl LineEditor {
         }
     }
 
-    /// Moves right, or at the end of the line accepts the suggestion
-    /// (one word of it when `word` is set).
-    fn right_or_accept(&mut self, history: &HistoryList, word: bool) -> EditorOutcome {
+    /// Moves right, or at the end of the line accepts `amount` of the suggestion.
+    fn right_or_accept(&mut self, history: &HistoryList, amount: Accept) -> EditorOutcome {
         let Some(suggestion) = self.suggestion(history).map(str::to_owned) else {
-            let movement = if word { LineBuffer::move_word_right } else { LineBuffer::move_right };
+            let movement = match amount {
+                Accept::Word => LineBuffer::move_word_right,
+                Accept::Argument | Accept::All => LineBuffer::move_right,
+            };
             return self.moved(movement);
         };
-        let accepted =
-            if word { &suggestion[..word_end_after(&suggestion, 0)] } else { suggestion.as_str() };
+        let accepted = match amount {
+            Accept::Word => &suggestion[..word_end_after(&suggestion, 0)],
+            Accept::Argument => &suggestion[..argument_end_after(&suggestion, 0)],
+            Accept::All => suggestion.as_str(),
+        };
         self.remember();
         self.buffer.insert(accepted);
         EditorOutcome::Changed
@@ -207,7 +222,7 @@ impl LineEditor {
 
     fn end_or_accept(&mut self, history: &HistoryList) -> EditorOutcome {
         if self.buffer.cursor_at_end() && self.suggestion(history).is_some() {
-            return self.right_or_accept(history, false);
+            return self.right_or_accept(history, Accept::All);
         }
         self.moved(LineBuffer::move_line_end)
     }
@@ -277,167 +292,5 @@ impl LineEditor {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::history::HistoryEntry;
-
-    fn history(commands: &[&str]) -> HistoryList {
-        HistoryList::new(commands.iter().map(|command| HistoryEntry::new(command)).collect())
-    }
-
-    fn typed(editor: &mut LineEditor, text: &str, history: &HistoryList) {
-        for ch in text.chars() {
-            editor.apply(EditorCommand::Insert(ch.to_string()), history);
-        }
-    }
-
-    #[test]
-    fn submit_returns_the_line_and_resets() {
-        let (mut editor, history) = (LineEditor::default(), history(&[]));
-        typed(&mut editor, "ls -la", &history);
-        assert_eq!(
-            editor.apply(EditorCommand::Submit, &history),
-            EditorOutcome::Submit("ls -la".into())
-        );
-        assert!(editor.buffer().is_empty());
-        assert_eq!(
-            editor.apply(EditorCommand::Submit, &history),
-            EditorOutcome::Submit(String::new())
-        );
-    }
-
-    #[test]
-    fn incomplete_lines_continue_instead_of_running() {
-        let (mut editor, history) = (LineEditor::default(), history(&[]));
-        typed(&mut editor, "echo 'hola", &history);
-        assert_eq!(editor.apply(EditorCommand::Submit, &history), EditorOutcome::Changed);
-        typed(&mut editor, "mundo'", &history);
-        let expected = EditorOutcome::Submit("echo 'hola\nmundo'".into());
-        assert_eq!(editor.apply(EditorCommand::Submit, &history), expected);
-    }
-
-    #[test]
-    fn up_and_down_browse_matching_history() {
-        let history = history(&["git push", "ls", "git pull", "git status"]);
-        let mut editor = LineEditor::default();
-        typed(&mut editor, "git", &history);
-        editor.apply(EditorCommand::Up, &history);
-        assert_eq!(editor.buffer().text(), "git push");
-        editor.apply(EditorCommand::Up, &history);
-        assert_eq!(editor.buffer().text(), "git pull");
-        editor.apply(EditorCommand::Up, &history);
-        editor.apply(EditorCommand::Up, &history);
-        assert_eq!(editor.buffer().text(), "git status", "stops at the oldest match");
-        editor.apply(EditorCommand::Down, &history);
-        editor.apply(EditorCommand::Down, &history);
-        editor.apply(EditorCommand::Down, &history);
-        assert_eq!(editor.buffer().text(), "git", "back to what was typed");
-        assert_eq!(editor.apply(EditorCommand::Down, &history), EditorOutcome::Unchanged);
-    }
-
-    #[test]
-    fn browsing_with_nothing_typed_walks_the_whole_history() {
-        let history = history(&["b", "a"]);
-        let mut editor = LineEditor::default();
-        editor.apply(EditorCommand::Up, &history);
-        editor.apply(EditorCommand::Up, &history);
-        assert_eq!(editor.buffer().text(), "a");
-        assert_eq!(
-            editor.apply(EditorCommand::Up, &LineEditor::default_history()),
-            EditorOutcome::Changed
-        );
-    }
-
-    #[test]
-    fn suggestion_is_offered_and_accepted() {
-        let history = history(&["git push origin main"]);
-        let mut editor = LineEditor::default();
-        typed(&mut editor, "git p", &history);
-        assert_eq!(editor.suggestion(&history), Some("ush origin main"));
-        editor.apply(EditorCommand::WordRight, &history);
-        assert_eq!(editor.buffer().text(), "git push");
-        editor.apply(EditorCommand::Right, &history);
-        assert_eq!(editor.buffer().text(), "git push origin main");
-        assert_eq!(editor.suggestion(&history), None);
-    }
-
-    #[test]
-    fn no_suggestion_when_the_cursor_is_not_at_the_end() {
-        let history = history(&["git push"]);
-        let mut editor = LineEditor::default();
-        typed(&mut editor, "git", &history);
-        editor.apply(EditorCommand::Left, &history);
-        assert_eq!(editor.suggestion(&history), None);
-        assert_eq!(editor.apply(EditorCommand::Right, &history), EditorOutcome::Changed);
-        assert_eq!(editor.buffer().text(), "git");
-    }
-
-    #[test]
-    fn undo_and_redo_group_typed_words() {
-        let (mut editor, history) = (LineEditor::default(), history(&[]));
-        typed(&mut editor, "git status", &history);
-        editor.apply(EditorCommand::Undo, &history);
-        assert_eq!(editor.buffer().text(), "git ");
-        editor.apply(EditorCommand::Undo, &history);
-        assert_eq!(editor.buffer().text(), "");
-        assert_eq!(editor.apply(EditorCommand::Undo, &history), EditorOutcome::Unchanged);
-        editor.apply(EditorCommand::Redo, &history);
-        editor.apply(EditorCommand::Redo, &history);
-        assert_eq!(editor.buffer().text(), "git status");
-        editor.apply(EditorCommand::DeleteWordBack, &history);
-        editor.apply(EditorCommand::Undo, &history);
-        assert_eq!(editor.buffer().text(), "git status");
-    }
-
-    #[test]
-    fn removing_the_browsed_entry_shows_the_next_one() {
-        let mut history = history(&["secreto 1", "secreto 2", "ls"]);
-        let mut editor = LineEditor::default();
-        typed(&mut editor, "sec", &history);
-        editor.apply(EditorCommand::Up, &history);
-        let outcome = editor.apply(EditorCommand::RemoveEntryOrKill, &history);
-        assert_eq!(outcome, EditorOutcome::RemoveEntry("secreto 1".into()));
-        history.remove("secreto 1");
-        editor.entry_removed(&history);
-        assert_eq!(editor.buffer().text(), "secreto 2");
-        history.remove("secreto 2");
-        editor.entry_removed(&history);
-        assert_eq!(editor.buffer().text(), "sec");
-    }
-
-    #[test]
-    fn command_backspace_kills_the_line_when_not_browsing() {
-        let (mut editor, history) = (LineEditor::default(), history(&["x"]));
-        typed(&mut editor, "abc", &history);
-        assert_eq!(
-            editor.apply(EditorCommand::RemoveEntryOrKill, &history),
-            EditorOutcome::Changed
-        );
-        assert!(editor.buffer().is_empty());
-    }
-
-    #[test]
-    fn shell_keys() {
-        let (mut editor, history) = (LineEditor::default(), history(&[]));
-        assert_eq!(
-            editor.apply(EditorCommand::EndOfInput, &history),
-            EditorOutcome::Shell(ShellKey::EndOfInput)
-        );
-        typed(&mut editor, "abc", &history);
-        assert_eq!(
-            editor.apply(EditorCommand::Cancel, &history),
-            EditorOutcome::Shell(ShellKey::Interrupt)
-        );
-        assert!(editor.buffer().is_empty());
-        assert_eq!(
-            editor.apply(EditorCommand::ClearScreen, &history),
-            EditorOutcome::Shell(ShellKey::ClearScreen)
-        );
-    }
-
-    impl LineEditor {
-        fn default_history() -> HistoryList {
-            HistoryList::default()
-        }
-    }
-}
+#[path = "editor_tests.rs"]
+mod tests;

@@ -179,3 +179,8 @@ mod duration_tests {
         assert_eq!(duration_text(Duration::from_secs(7380)), "2 h 3 min");
     }
 }
+
+/// Shown under the prompt while the fix for a typo is offered.
+pub(crate) fn correction_hint(fixed: &str) -> String {
+    format!("¿Querías decir «{fixed}»?   → aceptar · cualquier otra tecla lo descarta")
+}

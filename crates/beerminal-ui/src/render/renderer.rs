@@ -45,7 +45,7 @@ impl TerminalRenderer {
     ) -> Result<Self, UiError> {
         let mut font_system = load_font_system(font_family);
         let fit = fit_font(&mut font_system, font_family, font_px)?;
-        let layout = Layout { cell: fit.cell, font_px: fit.font_px, padding };
+        let layout = Layout { cell: fit.cell, font_px: fit.font_px, padding, header_extra: 0.0 };
 
         let cache = Cache::new(&gpu.device);
         let viewport = Viewport::new(&gpu.device, &cache);
@@ -81,7 +81,8 @@ impl TerminalRenderer {
             self.font_family = font_family.to_owned();
         }
         let fit = fit_font(&mut self.font_system, font_family, font_px)?;
-        self.layout = Layout { cell: fit.cell, font_px: fit.font_px, padding };
+        let header_extra = self.layout.header_extra;
+        self.layout = Layout { cell: fit.cell, font_px: fit.font_px, padding, header_extra };
         self.rect_anchor = anchor_buffer(&mut self.font_system, &self.layout);
         self.invalidate();
         Ok(())
@@ -90,6 +91,12 @@ impl TerminalRenderer {
     /// Forces every row to be reshaped on the next frame (e.g. after a theme change).
     pub(crate) fn invalidate(&mut self) {
         self.rows.clear();
+    }
+
+    /// Sets how much taller than a normal row the first one is drawn (the
+    /// tab bar), in pixels; 0 for a plain first row.
+    pub(crate) fn set_header_extra(&mut self, extra: f32) {
+        self.layout.header_extra = extra;
     }
 
     pub(crate) fn layout(&self) -> &Layout {
@@ -117,6 +124,7 @@ impl TerminalRenderer {
         let default_color = glyph_color(palette.foreground);
         let origin = self.layout.padding;
         let cell = self.layout.cell;
+        let layout = self.layout;
 
         let rect_area = TextArea {
             buffer: &self.rect_anchor,
@@ -130,7 +138,7 @@ impl TerminalRenderer {
         let text_areas = self.rows.runs().map(|run| TextArea {
             buffer: run.buffer,
             left: origin + f32::from(run.column) * cell.width,
-            top: origin + run.row as f32 * cell.height,
+            top: origin + layout.text_top(run.row as f32),
             scale: 1.0,
             bounds,
             default_color,

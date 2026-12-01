@@ -3,11 +3,29 @@
 use std::ops::Range;
 
 use super::cell::{Cell, CellFlags};
-use super::color::Color;
+use super::color::{Color, Rgb};
 use super::geometry::GridPoint;
 use super::snapshot::ScreenSnapshot;
 
-const MAX_TITLE_CHARS: usize = 24;
+/// Tabs are all this wide unless the window is too narrow for that.
+const MAX_TAB_WIDTH: usize = 24;
+const MIN_TAB_WIDTH: usize = 7;
+/// The button that opens a tab, at the left end of the bar.
+const NEW_TAB_BUTTON: &str = " + ";
+const CLOSE_MARK: char = '×';
+const ELLIPSIS: char = '…';
+const ATTENTION_MARK: char = '•';
+
+/// The colors of the bar, derived from the theme by the caller.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TabBarStyle {
+    /// Background of the bar and of the tabs that are not shown.
+    pub bar: Rgb,
+    /// Text of the tabs that are not shown.
+    pub muted: Rgb,
+    /// Marks the tab where something happened.
+    pub accent: Rgb,
+}
 
 /// What the bar shows for one tab.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -18,6 +36,17 @@ pub struct TabLabel {
     pub attention: bool,
 }
 
+/// What is under a position of the tab bar.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TabBarHit {
+    /// The button that opens a new tab.
+    NewTab,
+    /// The tab with this index, counting from the left.
+    Tab(usize),
+    /// The close mark of the tab with this index.
+    Close(usize),
+}
+
 /// A drawn tab bar: its cells and the columns each tab occupies, for clicks.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TabBar {
@@ -26,36 +55,62 @@ pub struct TabBar {
 }
 
 impl TabBar {
-    /// Draws `tabs` into a row `cols` wide. Tabs that do not fit are cut off.
+    /// Draws `tabs` into a row `cols` wide: the new-tab button and then the
+    /// tabs, all the same width. Tabs that do not fit are cut off.
     #[must_use]
-    pub fn draw(tabs: &[TabLabel], cols: u16) -> Self {
-        let mut cells = vec![muted(' '); usize::from(cols)];
+    pub fn draw(tabs: &[TabLabel], cols: u16, style: &TabBarStyle) -> Self {
+        let total = usize::from(cols);
+        let mut cells = vec![muted(' ', style); total];
+        for (cell, ch) in cells.iter_mut().zip(NEW_TAB_BUTTON.chars()) {
+            *cell = Cell { ch, flags: CellFlags::BOLD, bg: Color::Rgb(style.bar), ..Cell::BLANK };
+        }
+        let room = total.saturating_sub(NEW_TAB_BUTTON.len());
+        let width = (room / tabs.len().max(1)).clamp(MIN_TAB_WIDTH, MAX_TAB_WIDTH);
         let mut columns = Vec::with_capacity(tabs.len());
-        let mut column = 0usize;
         for (index, tab) in tabs.iter().enumerate() {
-            let title: String =
-                tab.title.chars().filter(|ch| !ch.is_control()).take(MAX_TITLE_CHARS).collect();
-            let marker = if tab.attention { '•' } else { ' ' };
-            let label = format!(" {}{marker}{title} ", index + 1);
-            let start = column;
-            for ch in label.chars() {
-                if let Some(cell) = cells.get_mut(column) {
-                    *cell = if tab.active { active(ch) } else { muted(ch) };
+            let start = NEW_TAB_BUTTON.len() + index * width;
+            for (offset, ch) in tab_text(index, tab, width).chars().enumerate() {
+                if let Some(cell) = cells.get_mut(start + offset) {
+                    *cell = if tab.active { active(ch) } else { muted(ch, style) };
+                    if ch == ATTENTION_MARK {
+                        cell.fg = Color::Rgb(style.accent);
+                    }
                 }
-                column += 1;
             }
-            let end = column.min(usize::from(cols));
-            columns.push(saturate(start.min(end))..saturate(end));
-            column += 1;
+            columns.push(saturate(start.min(total))..saturate((start + width).min(total)));
         }
         Self { cells, columns }
     }
 
-    /// The index of the tab drawn at `column`, if any.
+    /// What is drawn at `column`, if anything.
     #[must_use]
-    pub fn tab_at(&self, column: u16) -> Option<usize> {
-        self.columns.iter().position(|range| range.contains(&column))
+    pub fn hit(&self, column: u16) -> Option<TabBarHit> {
+        if usize::from(column) < NEW_TAB_BUTTON.len() {
+            return Some(TabBarHit::NewTab);
+        }
+        let index = self.columns.iter().position(|range| range.contains(&column))?;
+        let range = self.columns.get(index)?;
+        // The mark and the blank on each side of it close the tab.
+        let on_close = column + 3 >= range.end && range.len() >= MIN_TAB_WIDTH;
+        Some(if on_close { TabBarHit::Close(index) } else { TabBarHit::Tab(index) })
     }
+}
+
+/// The text of one tab, exactly `width` characters: number, attention
+/// mark, title (shortened if needed) and close mark.
+fn tab_text(index: usize, tab: &TabLabel, width: usize) -> String {
+    let marker = if tab.attention { ATTENTION_MARK } else { ' ' };
+    let prefix = format!(" {}{marker}", index + 1);
+    let room = width.saturating_sub(prefix.chars().count() + 3);
+    let title: Vec<char> = tab.title.chars().filter(|ch| !ch.is_control()).collect();
+    let shown: String = if title.len() > room {
+        title.iter().take(room.saturating_sub(1)).chain([&ELLIPSIS]).take(room).collect()
+    } else {
+        title.into_iter().collect()
+    };
+    let body = format!("{prefix}{shown}");
+    let padding = width.saturating_sub(body.chars().count() + 3);
+    format!("{body}{} {CLOSE_MARK} ", " ".repeat(padding))
 }
 
 impl ScreenSnapshot {
@@ -90,14 +145,13 @@ impl ScreenSnapshot {
     }
 }
 
+/// The shown tab has the terminal's own colors, so it reads as part of it.
 fn active(ch: char) -> Cell {
-    let mut flags = CellFlags::INVERSE;
-    flags.insert(CellFlags::BOLD);
-    Cell { ch, flags, ..Cell::BLANK }
+    Cell { ch, flags: CellFlags::BOLD, ..Cell::BLANK }
 }
 
-fn muted(ch: char) -> Cell {
-    Cell { ch, fg: Color::Indexed(8), ..Cell::BLANK }
+fn muted(ch: char, style: &TabBarStyle) -> Cell {
+    Cell { ch, fg: Color::Rgb(style.muted), bg: Color::Rgb(style.bar), ..Cell::BLANK }
 }
 
 fn saturate(value: usize) -> u16 {
@@ -110,6 +164,12 @@ mod tests {
     use crate::block::{BlockSpan, BlockStatus};
     use crate::screen::{Cursor, CursorShape, GridSize};
 
+    const STYLE: TabBarStyle = TabBarStyle {
+        bar: Rgb::new(40, 40, 40),
+        muted: Rgb::new(120, 120, 120),
+        accent: Rgb::new(250, 180, 0),
+    };
+
     fn label(title: &str, active: bool) -> TabLabel {
         TabLabel { title: title.to_owned(), active, attention: false }
     }
@@ -119,32 +179,54 @@ mod tests {
     }
 
     #[test]
-    fn tabs_are_numbered_and_the_active_one_stands_out() {
-        let bar = TabBar::draw(&[label("zsh", false), label("ssh web", true)], 30);
-        assert!(text(&bar).starts_with(" 1 zsh   2 ssh web "), "{:?}", text(&bar));
-        assert!(!bar.cells[1].flags.contains(CellFlags::INVERSE));
-        assert!(bar.cells[10].flags.contains(CellFlags::INVERSE));
+    fn the_bar_has_a_button_and_equal_tabs_with_a_close_mark() {
+        let bar = TabBar::draw(&[label("zsh", false), label("ssh web", true)], 60, &STYLE);
+        let drawn = text(&bar);
+        assert!(drawn.starts_with(" +  1 zsh"), "{drawn:?}");
+        assert_eq!(bar.columns, [3..27, 27..51], "same width for every tab");
+        assert_eq!(bar.cells[25].ch, '×');
+        assert_eq!(bar.cells[49].ch, '×');
+        assert_eq!(bar.cells[5].bg, Color::Rgb(STYLE.bar));
+        assert_eq!(bar.cells[30].bg, Color::Background, "the shown tab looks like the terminal");
+        assert_eq!(bar.cells[50].bg, Color::Background, "to its last column");
+        assert_eq!(bar.cells[55].bg, Color::Rgb(STYLE.bar), "the rest of the bar");
     }
 
     #[test]
-    fn clicks_map_to_tabs() {
-        let bar = TabBar::draw(&[label("uno", false), label("dos", true)], 30);
-        assert_eq!(bar.tab_at(2), Some(0));
-        assert_eq!(bar.tab_at(10), Some(1));
-        assert_eq!(bar.tab_at(7), None, "the gap between tabs");
-        assert_eq!(bar.tab_at(29), None);
+    fn clicks_map_to_the_button_the_tabs_and_their_close_marks() {
+        let bar = TabBar::draw(&[label("uno", false), label("dos", true)], 60, &STYLE);
+        assert_eq!(bar.hit(0), Some(TabBarHit::NewTab));
+        assert_eq!(bar.hit(2), Some(TabBarHit::NewTab));
+        assert_eq!(bar.hit(3), Some(TabBarHit::Tab(0)));
+        assert_eq!(bar.hit(23), Some(TabBarHit::Tab(0)));
+        assert_eq!(bar.hit(24), Some(TabBarHit::Close(0)));
+        assert_eq!(bar.hit(26), Some(TabBarHit::Close(0)));
+        assert_eq!(bar.hit(27), Some(TabBarHit::Tab(1)));
+        assert_eq!(bar.hit(49), Some(TabBarHit::Close(1)));
+        assert_eq!(bar.hit(55), None, "past the last tab");
     }
 
     #[test]
-    fn long_titles_and_narrow_windows_are_handled() {
+    fn many_tabs_shrink_and_long_titles_are_shortened() {
         let long = "x".repeat(100);
-        let bar = TabBar::draw(&[label(&long, true), label("b", false), label("c", false)], 20);
-        assert_eq!(bar.cells.len(), 20);
-        assert_eq!(bar.columns.len(), 3);
-        assert_eq!(bar.columns[1], 20..20, "a tab that does not fit has no clickable area");
+        let tabs = [label(&long, true), label("b", false), label("c", false)];
+        let bar = TabBar::draw(&tabs, 33, &STYLE);
+        assert_eq!(bar.cells.len(), 33);
+        assert_eq!(bar.columns, [3..13, 13..23, 23..33]);
+        assert!(text(&bar).starts_with(" +  1 xxx… ×  2 b"), "{:?}", text(&bar));
+
+        let narrow = TabBar::draw(&tabs, 12, &STYLE);
+        assert_eq!(narrow.columns[1], 10..12, "cut at the edge of the window");
+        assert_eq!(narrow.columns[2], 12..12, "a tab that does not fit has no clickable area");
+        assert_eq!(
+            narrow.hit(11),
+            Some(TabBarHit::Tab(1)),
+            "a cut tab cannot be closed by mistake"
+        );
+
         let attention = TabLabel { attention: true, ..label("build", false) };
-        assert!(text(&TabBar::draw(&[attention], 20)).contains("1•build"));
-        let unsafe_title = TabBar::draw(&[label("a\x1b[0mb", true)], 20);
+        assert!(text(&TabBar::draw(&[attention], 40, &STYLE)).contains("1•build"));
+        let unsafe_title = TabBar::draw(&[label("a\x1b[0mb", true)], 40, &STYLE);
         assert!(text(&unsafe_title).contains("a[0mb"));
     }
 

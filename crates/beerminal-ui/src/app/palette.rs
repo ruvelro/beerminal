@@ -14,8 +14,8 @@ use super::messages::{
 use super::running::Running;
 use crate::error::UiError;
 
-const MAX_VISIBLE: usize = 12;
-const MAX_CONNECTIONS: usize = 30;
+const MAX_VISIBLE: usize = 16;
+const MAX_CONNECTIONS: usize = 20;
 const SSH_PREFIX: &str = "ssh ";
 
 /// What choosing a palette entry does.
@@ -105,7 +105,8 @@ impl Running {
         let actions = palette_actions()
             .into_iter()
             .map(|(label, command)| item(label.to_owned(), PaletteCommand::App(command)));
-        snippets.chain(connections).chain(actions).chain(themes).collect()
+        // Connections go last: there can be many and they are found by typing.
+        snippets.chain(actions).chain(themes).chain(connections).collect()
     }
 
     /// Lets the palette handle a key. Returns `None` when it is not open,

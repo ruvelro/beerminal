@@ -9,13 +9,39 @@ pub(crate) struct Layout {
     pub cell: CellPixels,
     pub font_px: f32,
     pub padding: f32,
+    /// Extra height of the first row when it holds the tab bar; 0 otherwise.
+    pub header_extra: f32,
 }
 
 impl Layout {
     /// The grid that fits in a surface of `width` x `height` pixels.
     pub(crate) fn grid_for(&self, width: u32, height: u32) -> GridSize {
         let usable = |total: u32| total as f32 - 2.0 * self.padding;
-        GridSize::fitting(usable(width), usable(height), self.cell)
+        GridSize::fitting(usable(width), usable(height) - self.header_extra, self.cell)
+    }
+
+    /// Where row `row` starts, in pixels below the top of the grid.
+    pub(crate) fn row_top(&self, row: f32) -> f32 {
+        let below_header = if row >= 1.0 { self.header_extra } else { 0.0 };
+        row * self.cell.height + below_header
+    }
+
+    /// The height of row `row`: the first one is taller when it is the tab bar.
+    pub(crate) fn row_height(&self, row: f32) -> f32 {
+        if row < 1.0 {
+            self.cell.height + self.header_extra
+        } else {
+            self.cell.height
+        }
+    }
+
+    /// Where the text of row `row` starts: centred in a taller first row.
+    pub(crate) fn text_top(&self, row: f32) -> f32 {
+        if row < 1.0 {
+            (self.header_extra / 2.0).round()
+        } else {
+            self.row_top(row)
+        }
     }
 
     /// Thickness of underlines and thin cursors.
@@ -27,7 +53,14 @@ impl Layout {
     /// Positions outside the grid are clamped to its nearest edge.
     pub(crate) fn cell_at(&self, x: f64, y: f64, grid: GridSize) -> (GridPoint, CellSide) {
         let column = ((x as f32 - self.padding) / self.cell.width).max(0.0);
-        let row = ((y as f32 - self.padding) / self.cell.height).max(0.0);
+        let below = y as f32 - self.padding;
+        // Past a taller first row, the remaining rows are of normal height.
+        let shift = if below >= self.cell.height + self.header_extra {
+            self.header_extra
+        } else {
+            below.clamp(0.0, self.header_extra)
+        };
+        let row = ((below - shift) / self.cell.height).max(0.0);
         let last_col = grid.cols.saturating_sub(1);
         let last_row = grid.rows.saturating_sub(1);
 
@@ -46,8 +79,12 @@ impl Layout {
 mod tests {
     use super::*;
 
-    const LAYOUT: Layout =
-        Layout { cell: CellPixels { width: 10.0, height: 20.0 }, font_px: 16.0, padding: 5.0 };
+    const LAYOUT: Layout = Layout {
+        cell: CellPixels { width: 10.0, height: 20.0 },
+        font_px: 16.0,
+        padding: 5.0,
+        header_extra: 0.0,
+    };
     const GRID: GridSize = GridSize { cols: 80, rows: 20 };
 
     #[test]
@@ -65,6 +102,20 @@ mod tests {
             LAYOUT.cell_at(33.0, 5.0, GRID),
             (GridPoint { col: 2, row: 0 }, CellSide::Right)
         );
+    }
+
+    #[test]
+    fn a_taller_first_row_shifts_the_rest_down() {
+        let layout = Layout { header_extra: 12.0, ..LAYOUT };
+        assert_eq!(layout.grid_for(810, 410 + 12), GRID);
+        assert_eq!((layout.row_top(0.0), layout.row_height(0.0)), (0.0, 32.0));
+        assert_eq!((layout.row_top(1.0), layout.row_height(1.0)), (32.0, 20.0));
+        assert_eq!(layout.text_top(0.0), 6.0, "text is centred in the bar");
+        let row_at = |y: f64| layout.cell_at(50.0, y, GRID).0.row;
+        assert_eq!(row_at(5.0), 0);
+        assert_eq!(row_at(36.0), 0, "the whole bar is row 0");
+        assert_eq!(row_at(37.0), 1);
+        assert_eq!(row_at(57.0), 2);
     }
 
     #[test]

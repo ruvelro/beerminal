@@ -18,6 +18,8 @@ allow = [
     "MPL-2.0",
     "OFL-1.1",
     "Unlicense",
+    # The Mozilla root certificates bundled by webpki-roots.
+    "CDLA-Permissive-2.0",
 ]
 
 [bans]

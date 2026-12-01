@@ -19,7 +19,7 @@ use super::messages::{settings_warning, WINDOW_TITLE};
 use super::mouse::MouseState;
 use super::notice::Notice;
 use super::palette::PaletteState;
-use super::prompt::send_to_shell;
+use super::prompt_keys::send_to_shell;
 use super::tab::{Tab, TabFactory, TabRequest};
 use super::AppEvent;
 use crate::error::UiError;
@@ -115,14 +115,19 @@ impl Running {
 
         let gpu = Gpu::new(Arc::new(window), event_loop)?;
         let config = &loaded.config;
-        let renderer = TerminalRenderer::new(
+        let mut renderer = TerminalRenderer::new(
             &gpu,
             &config.font_family,
             config.font_size * scale,
             config.padding * scale,
         )?;
+        if config.tab_bar_always {
+            renderer.set_header_extra(header_extra(renderer.layout().cell.height));
+        }
         let (width, height) = gpu.size();
-        let grid = renderer.layout().grid_for(width, height);
+        let window_grid = renderer.layout().grid_for(width, height);
+        let header_rows = u16::from(config.tab_bar_always);
+        let grid = GridSize::new(window_grid.cols, window_grid.rows.saturating_sub(header_rows));
 
         let cell = renderer.layout().cell;
         let mut tab_factory = TabFactory::new(
@@ -204,8 +209,12 @@ impl Running {
     /// Recomputes the grid for the current window, font and tab bar, and
     /// tells every session.
     pub(super) fn fit_grid(&mut self) -> Result<(), UiError> {
+        // The tab bar is drawn taller than a row of text.
+        let bar = self.bar_visible();
+        let cell_height = self.renderer.layout().cell.height;
+        self.renderer.set_header_extra(if bar { header_extra(cell_height) } else { 0.0 });
         let window = self.window_grid();
-        let header_rows = u16::from(self.bar_visible());
+        let header_rows = u16::from(bar);
         let grid = GridSize::new(window.cols, window.rows.saturating_sub(header_rows));
         let cell = self.renderer.layout().cell;
         // Programs redraw when told about a resize, so only tell them about real ones.
@@ -255,9 +264,13 @@ impl Running {
             (None, Some(notice)) => overlay_notice(&mut tab.snapshot, notice.text()),
             (None, None) => {}
         }
-        self.tab_bar = self
-            .bar_visible()
-            .then(|| TabBar::draw(&self.tab_labels(), self.tab.snapshot.size().cols));
+        self.tab_bar = self.bar_visible().then(|| {
+            TabBar::draw(
+                &self.tab_labels(),
+                self.tab.snapshot.size().cols,
+                &palette_colors.tab_bar_style(),
+            )
+        });
         let frame = match &self.tab_bar {
             Some(bar) => {
                 self.tab.snapshot.below_header(&bar.cells, &mut self.frame);
@@ -277,6 +290,11 @@ impl Running {
         }
         Ok(())
     }
+}
+
+/// How much taller than a row of text the tab bar is, in whole pixels.
+fn header_extra(cell_height: f32) -> f32 {
+    (cell_height * 0.7).round()
 }
 
 pub(super) fn appearance_of(theme: Option<WindowTheme>) -> Appearance {

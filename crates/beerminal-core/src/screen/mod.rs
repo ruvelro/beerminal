@@ -15,5 +15,5 @@ pub use geometry::{CellPixels, GridPoint, GridSize};
 pub use notice::overlay_notice;
 pub use panel::{overlay_panel, wrap_text, PanelLine, PanelTone};
 pub use snapshot::{Cursor, CursorShape, MouseTracking, ScreenSnapshot, TerminalModes};
-pub use tab_bar::{TabBar, TabLabel};
+pub use tab_bar::{TabBar, TabBarHit, TabBarStyle, TabLabel};
 pub use title::sanitize_title;

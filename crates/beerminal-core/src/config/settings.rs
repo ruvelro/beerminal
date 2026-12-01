@@ -65,6 +65,8 @@ pub struct Config {
     pub notify_after_seconds: u32,
     /// Reopen the tabs that were open when the window was last closed.
     pub restore_session: bool,
+    /// Show the tab bar even with a single tab, to have its buttons at hand.
+    pub tab_bar_always: bool,
     /// Saved command lines, offered in the command palette.
     pub snippets: Vec<Snippet>,
 }
@@ -113,6 +115,7 @@ impl Default for Config {
             ai_automatic: false,
             notify_after_seconds: 10,
             restore_session: true,
+            tab_bar_always: true,
             snippets: Vec::new(),
         }
     }

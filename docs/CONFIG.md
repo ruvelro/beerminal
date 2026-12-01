@@ -61,6 +61,9 @@ after_seconds = 10      # avisar al acabar comandos así de largos si no estás 
 [session]
 restore = true          # reabrir las pestañas (y sus directorios) de la última vez
 
+[tabs]
+always_show_bar = true  # false: ocultar la barra de pestañas mientras solo haya una
+
 [snippets]              # comandos guardados para la paleta (⌘P); {{hueco}} se pregunta al usarlo
 desplegar = "git push && ssh {{servidor}} ./deploy.sh {{rama}}"
 ```
@@ -94,7 +97,8 @@ ansi = [
 | ⌘T | Pestaña nueva, en el directorio de la actual |
 | ⌃Tab / ⌃⇧Tab · ⇧⌘] / ⇧⌘[ | Pestaña siguiente / anterior |
 | ⌘1 … ⌘9 | Ir a la pestaña con ese número (también con clic en la barra) |
-| ⌘W | Cerrar la pestaña; la ventana si es la última |
+| ⌘W | Cerrar la pestaña; si es la única, queda una nueva |
+| Clic en `+` / en `×` / botón central | Pestaña nueva / cerrar esa pestaña |
 | ⌘F | Buscar en la salida: Intro anterior, ⇧Intro siguiente, Esc cerrar |
 | ⌘P | Paleta de comandos: snippets, conexiones SSH recientes, acciones y temas |
 | ⌘I | Explicar con IA el último comando fallido |
@@ -113,7 +117,8 @@ primera vez importa los 5 000 comandos más recientes de tu `~/.zsh_history`.
 | Atajo | Acción |
 |---|---|
 | ↑ / ↓ | Recorrer el historial; si hay texto escrito, solo lo que empieza por él |
-| → o Fin | Aceptar la sugerencia atenuada (⌥→ acepta una palabra) |
+| → | Aceptar el siguiente argumento de la sugerencia atenuada (⌥→: solo una palabra). La sugerencia sale del historial o, si no hay, de las rutas y subcomandos más probables |
+| Fin, ⌘→ o ⌃E | Aceptar la sugerencia entera |
 | ⌃R | Buscar en el historial (Intro coloca el comando sin ejecutarlo) |
 | ⌘⌫ | Sobre una entrada del historial o de la búsqueda: borrarla para siempre |
 | ⇧Intro | Salto de línea sin ejecutar |
@@ -169,10 +174,12 @@ Cuando un comando falla aparece `✗ código N · ⌘I: explicar con IA`. Al pul
 
 ## Pestañas, erratas y avisos
 
-- La barra de pestañas aparece al abrir la segunda. Un `•` junto al nombre indica que en esa
+- La barra de pestañas tiene un botón `+` a la izquierda y todas las pestañas miden lo mismo. Un `•` junto al nombre indica que en esa
   pestaña ha terminado un comando o hay una pregunta esperando.
 - Si escribes mal un comando (`gti status`) y hay una corrección clara, el siguiente prompt la
-  muestra en gris: `→` la acepta, cualquier otra tecla la descarta. No se usa IA ni se ejecuta nada.
+  muestra en gris y pregunta «¿Querías decir…?» en la última línea: `→` la acepta, cualquier otra
+  tecla la descarta. También en los servidores, con los comandos de su shell. Entre candidatos igual
+  de cercanos gana el que tiene las mismas letras en otro orden. No se usa IA ni se ejecuta nada.
 - Los comandos largos avisan con una notificación de macOS al terminar si la ventana no tiene el
   foco o estás en otra pestaña.
 - Al salir se recuerdan las pestañas y sus directorios (no las conexiones SSH).

@@ -30,6 +30,16 @@ impl Rgb {
         u32::from_str_radix(digits, 16).ok().map(Self::from_u32)
     }
 
+    /// This color moved `percent` of the way towards `other`.
+    #[must_use]
+    pub fn mixed(self, other: Self, percent: u8) -> Self {
+        let percent = u16::from(percent.min(100));
+        let mix = |from: u8, to: u8| {
+            ((u16::from(from) * (100 - percent) + u16::from(to) * percent) / 100) as u8
+        };
+        Self::new(mix(self.r, other.r), mix(self.g, other.g), mix(self.b, other.b))
+    }
+
     /// Returns this color scaled towards black, used for the "dim" attribute.
     #[must_use]
     pub fn dimmed(self) -> Self {

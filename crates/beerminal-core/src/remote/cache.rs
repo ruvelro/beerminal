@@ -61,6 +61,13 @@ impl RemoteFiles {
         !self.pending.is_empty()
     }
 
+    /// The end of the file at `path`: `None` while the answer is not known
+    /// (it is noted as wanted), `Some(None)` if the file cannot be read.
+    #[must_use]
+    pub fn tail(&self, path: &Path) -> Option<Option<&str>> {
+        self.lookup(Query::Tail(path.to_path_buf())).map(Option::as_deref)
+    }
+
     /// The answer to `query` if it is known; otherwise notes that it is wanted.
     fn lookup(&self, query: Query) -> Option<&Option<String>> {
         let answer = self.answers.get(&query);

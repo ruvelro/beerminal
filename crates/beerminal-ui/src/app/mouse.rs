@@ -77,11 +77,18 @@ impl Running {
             return Ok(());
         };
         if let Some(column) = self.mouse.bar_column {
-            if state == ElementState::Pressed && button == MouseButton::Left {
-                self.click_tab_bar(column)?;
-            }
-            return Ok(());
+            let pressed = state == ElementState::Pressed;
+            return match button {
+                MouseButton::Left if pressed => self.click_tab_bar(column, false),
+                MouseButton::Middle if pressed => self.click_tab_bar(column, true),
+                _ => Ok(()),
+            };
         }
+        self.terminal_button(state, button)
+    }
+
+    /// A button event over the terminal itself.
+    fn terminal_button(&mut self, state: ElementState, button: MouseButton) -> Result<(), UiError> {
         let Some((point, side)) = self.mouse.position else {
             return Ok(());
         };
