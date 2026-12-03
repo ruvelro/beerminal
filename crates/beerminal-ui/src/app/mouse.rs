@@ -1,5 +1,6 @@
 //! Mouse handling: selection, links, wheel and reporting to programs.
 
+use std::ops::Range;
 use std::time::Instant;
 
 use beerminal_core::links::url_at;
@@ -17,21 +18,28 @@ const WHEEL_LINES_PER_NOTCH: f32 = 3.0;
 /// What the pointer is doing.
 #[derive(Debug, Default)]
 pub(crate) struct MouseState {
-    position: Option<(GridPoint, CellSide)>,
+    pub(super) position: Option<(GridPoint, CellSide)>,
     held: Option<MouseButton>,
     /// A text selection is being dragged.
-    selecting: bool,
+    pub(super) selecting: bool,
     clicks: ClickTracker,
     /// Fractional wheel movement not yet turned into whole lines.
     pending_scroll: f32,
     /// The pointer is over the tab bar, at this column.
     bar_column: Option<u16>,
+    /// The link under the pointer, as last drawn: its row and columns.
+    pub(super) link: Option<(u16, Range<usize>)>,
+    /// While a selection is dragged past the top or bottom edge: how many
+    /// lines to scroll at a time (positive towards older content) and when.
+    pub(super) autoscroll: Option<(i32, Instant)>,
+    /// The pointer is drawn as a hand.
+    pub(super) hand: bool,
 }
 
 impl Running {
     /// Whether mouse events go to the program instead of selecting text.
     /// Holding Shift always selects, as in other terminals.
-    fn reports_mouse(&self) -> bool {
+    pub(super) fn reports_mouse(&self) -> bool {
         self.tab.snapshot.modes.mouse != MouseTracking::Off && !self.modifiers.shift
     }
 
@@ -43,6 +51,22 @@ impl Running {
     }
 
     pub(crate) fn pointer_moved(&mut self, x: f64, y: f64) -> Result<(), UiError> {
+        let moved = self.track_pointer(x, y);
+        self.pull_selection(y);
+        self.refresh_link();
+        moved
+    }
+
+    /// The pointer left the window: nothing is under it any more.
+    pub(crate) fn pointer_left(&mut self) {
+        if !self.mouse.selecting {
+            self.mouse.position = None;
+            self.mouse.bar_column = None;
+            self.refresh_link();
+        }
+    }
+
+    fn track_pointer(&mut self, x: f64, y: f64) -> Result<(), UiError> {
         let (mut point, side) = self.renderer.layout().cell_at(x, y, self.window_grid());
         self.mouse.bar_column = None;
         if self.bar_visible() {
@@ -97,6 +121,8 @@ impl Running {
 
         if self.mouse.selecting && !pressed {
             self.mouse.selecting = false;
+            self.mouse.autoscroll = None;
+            self.refresh_link();
             return Ok(());
         }
         if self.reports_mouse() {
@@ -124,6 +150,7 @@ impl Running {
             self.tab.session.begin_selection(point, side, kind);
         }
         self.mouse.selecting = true;
+        self.refresh_link();
         self.request_redraw();
     }
 

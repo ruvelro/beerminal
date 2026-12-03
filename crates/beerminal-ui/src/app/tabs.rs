@@ -173,7 +173,10 @@ impl Running {
                 }
                 self.titles_changed();
             }
-            SessionEvent::Bell => self.call_attention(id),
+            SessionEvent::Bell => {
+                self.ring_bell();
+                self.call_attention(id);
+            }
             SessionEvent::Shell(event) => {
                 if let ShellEvent::CommandFinished(block) = event.as_ref() {
                     // Worth a notification only if the user is not watching it end.

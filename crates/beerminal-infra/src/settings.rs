@@ -9,7 +9,7 @@ use beerminal_core::theme::{Appearance, Theme, ThemeName, ThemeSet};
 
 use crate::config_file::load_config;
 use crate::paths::ConfigPaths;
-use crate::theme_file::{load_theme, theme_path};
+use crate::theme_file::{load_theme, theme_paths};
 
 /// Modification times of the files the current settings came from.
 type Stamp = Vec<Option<SystemTime>>;
@@ -57,11 +57,10 @@ impl SettingsSource for FileSettings {
             self.theme_or_default(&light_name, &mut warnings)
         };
 
-        self.watched = vec![
-            self.paths.config_file.clone(),
-            theme_path(&self.paths.themes_dir, &dark_name),
-            theme_path(&self.paths.themes_dir, &light_name),
-        ];
+        self.watched = vec![self.paths.config_file.clone()];
+        for name in [&dark_name, &light_name] {
+            self.watched.extend(theme_paths(&self.paths.themes_dir, name));
+        }
         self.stamp = self.current_stamp();
         Settings { config, themes: ThemeSet { dark, light }, warnings }
     }

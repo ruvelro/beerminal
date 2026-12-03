@@ -63,6 +63,8 @@ pub struct Config {
     /// Commands that take at least this many seconds notify when they end
     /// and nobody is looking; 0 turns notifications off.
     pub notify_after_seconds: u32,
+    /// Play the system's alert sound when a program rings the bell.
+    pub bell_sound: bool,
     /// Reopen the tabs that were open when the window was last closed.
     pub restore_session: bool,
     /// Show the tab bar even with a single tab, to have its buttons at hand.
@@ -114,6 +116,7 @@ impl Default for Config {
             ai_endpoint: None,
             ai_automatic: false,
             notify_after_seconds: 10,
+            bell_sound: true,
             restore_session: true,
             tab_bar_always: true,
             snippets: Vec::new(),

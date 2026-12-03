@@ -5,7 +5,7 @@ use std::time::Duration;
 use beerminal_core::keys::AppCommand;
 use beerminal_core::paste::PasteRisk;
 
-pub(crate) const WINDOW_TITLE: &str = "Beerminal";
+pub(crate) const WINDOW_TITLE: &str = "🍺 Beerminal";
 /// Shown for a tab that has no title and no known directory.
 pub(crate) const UNTITLED_TAB: &str = "terminal";
 

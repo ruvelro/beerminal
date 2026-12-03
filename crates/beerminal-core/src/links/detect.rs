@@ -1,10 +1,42 @@
 //! Finding the link under a grid position.
 
+use std::ops::Range;
+
 use super::url::SafeUrl;
+use crate::screen::{CellFlags, GridPoint, ScreenSnapshot};
+
+/// A link found in a row of text.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Link {
+    pub url: SafeUrl,
+    /// The columns of the row the link's text takes up.
+    pub columns: Range<usize>,
+}
 
 /// Returns the URL that covers column `column` of a row of text, if any.
 #[must_use]
 pub fn url_at(row: &[char], column: usize) -> Option<SafeUrl> {
+    link_at(row, column).map(|link| link.url)
+}
+
+/// Underlines the link under `point`, if there is one, to show it can be opened.
+pub fn underline_link_at(snapshot: &mut ScreenSnapshot, point: GridPoint) {
+    let row: Vec<char> = snapshot.row(point.row).iter().map(|cell| cell.ch).collect();
+    let Some(link) = link_at(&row, usize::from(point.col)) else {
+        return;
+    };
+    for col in link.columns.filter_map(|col| u16::try_from(col).ok()) {
+        let at = GridPoint { col, row: point.row };
+        if let Some(mut cell) = snapshot.cell(at) {
+            cell.flags.insert(CellFlags::UNDERLINE);
+            snapshot.set(at, cell);
+        }
+    }
+}
+
+/// Returns the link that covers column `column` of a row of text, if any.
+#[must_use]
+pub fn link_at(row: &[char], column: usize) -> Option<Link> {
     if column >= row.len() || is_delimiter(row[column]) {
         return None;
     }
@@ -17,7 +49,9 @@ pub fn url_at(row: &[char], column: usize) -> Option<SafeUrl> {
     let clicked_offset: usize = row[start..column].iter().map(|ch| ch.len_utf8()).sum();
     let candidate = trim_trailing_punctuation(&token[scheme_offset..]);
     let covers_click = (scheme_offset..scheme_offset + candidate.len()).contains(&clicked_offset);
-    covers_click.then(|| SafeUrl::parse(candidate)).flatten()
+    let url = covers_click.then(|| SafeUrl::parse(candidate)).flatten()?;
+    let first = start + token[..scheme_offset].chars().count();
+    Some(Link { url, columns: first..first + candidate.chars().count() })
 }
 
 fn is_delimiter(ch: char) -> bool {
@@ -83,6 +117,33 @@ mod tests {
     #[test]
     fn multibyte_text_before_the_url_is_handled() {
         assert_eq!(at("año→https://a.io", 6).as_deref(), Some("https://a.io"));
+    }
+
+    #[test]
+    fn the_link_reports_the_columns_it_covers() {
+        let row: Vec<char> = "año→(https://a.io/x).".chars().collect();
+        let link = link_at(&row, 8).unwrap();
+        assert_eq!(link.columns, 5..19);
+        assert_eq!(link.url.as_str(), "https://a.io/x");
+    }
+
+    #[test]
+    fn only_the_link_under_the_pointer_is_underlined() {
+        use crate::screen::{Cell, GridSize};
+        let mut snapshot = ScreenSnapshot::new(GridSize::new(20, 2));
+        for (col, ch) in "ve http://a.io ya".chars().enumerate() {
+            snapshot.set(GridPoint { col: col as u16, row: 1 }, Cell { ch, ..Cell::BLANK });
+        }
+        let underlined = |snapshot: &ScreenSnapshot| -> Vec<usize> {
+            let row = snapshot.row(1).iter().enumerate();
+            row.filter(|(_, cell)| cell.flags.contains(CellFlags::UNDERLINE))
+                .map(|(col, _)| col)
+                .collect()
+        };
+        underline_link_at(&mut snapshot, GridPoint { col: 0, row: 1 });
+        assert!(underlined(&snapshot).is_empty());
+        underline_link_at(&mut snapshot, GridPoint { col: 5, row: 1 });
+        assert_eq!(underlined(&snapshot), (3..14).collect::<Vec<_>>());
     }
 
     #[test]

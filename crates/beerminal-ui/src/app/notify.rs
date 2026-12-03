@@ -1,15 +1,33 @@
-//! Telling the user that a long command ended while they were elsewhere.
+//! Telling the user that a long command ended while they were elsewhere,
+//! or that a program rang the bell.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use beerminal_core::block::Block;
 
 use super::messages::{command_failed_title, duration_text, COMMAND_DONE_TITLE};
 use super::running::Running;
+use winit::window::UserAttentionType;
 
 const MAX_COMMAND_CHARS: usize = 80;
+/// Bells closer together than this sound as one.
+const BELL_GAP: Duration = Duration::from_millis(300);
 
 impl Running {
+    /// A program rang the bell: plays the alert sound (`bell.sound`) and,
+    /// if the window is in the background, asks for attention in the Dock.
+    pub(super) fn ring_bell(&mut self) {
+        if !self.focused {
+            self.gpu.window().request_user_attention(Some(UserAttentionType::Informational));
+        }
+        let now = Instant::now();
+        let too_soon = self.last_bell.is_some_and(|last| now.duration_since(last) < BELL_GAP);
+        if self.settings.config.bell_sound && !too_soon {
+            self.last_bell = Some(now);
+            self.notifier.bell();
+        }
+    }
+
     /// Notifies about `block` if it took long enough to be worth it.
     pub(super) fn notify_finished(&self, block: &Block) {
         let threshold = self.settings.config.notify_after_seconds;

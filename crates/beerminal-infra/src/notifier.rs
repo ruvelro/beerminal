@@ -1,4 +1,4 @@
-//! System notifications through macOS' `osascript`.
+//! System notifications and the alert sound, through macOS' `osascript`.
 
 use std::process::{Command, Stdio};
 
@@ -18,18 +18,27 @@ pub struct SystemNotifier;
 
 impl Notifier for SystemNotifier {
     fn notify(&self, title: &str, body: &str) {
-        let child = Command::new(OSASCRIPT)
-            .args(["-e", SCRIPT, "--", &printable(title), &printable(body)])
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn();
-        if let Ok(mut child) = child {
-            // Reap the helper in the background so it does not linger as a zombie.
-            std::thread::spawn(move || {
-                let _ = child.wait();
-            });
-        }
+        run_script(&["-e", SCRIPT, "--", &printable(title), &printable(body)]);
+    }
+
+    fn bell(&self) {
+        run_script(&["-e", "beep"]);
+    }
+}
+
+/// Runs `osascript` without waiting for it; a failure to start is ignored.
+fn run_script(arguments: &[&str]) {
+    let child = Command::new(OSASCRIPT)
+        .args(arguments)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn();
+    if let Ok(mut child) = child {
+        // Reap the helper in the background so it does not linger as a zombie.
+        std::thread::spawn(move || {
+            let _ = child.wait();
+        });
     }
 }
 

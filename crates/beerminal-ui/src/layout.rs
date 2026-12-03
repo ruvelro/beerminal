@@ -49,6 +49,22 @@ impl Layout {
         (self.cell.height / 16.0).round().max(1.0)
     }
 
+    /// How many rows above (positive) or below (negative) the terminal's
+    /// rows the pixel row `y` is; 0 when it is on one of them. `first_row`
+    /// is 1 when the tab bar takes the first row of `grid`, 0 otherwise.
+    pub(crate) fn rows_outside(&self, y: f64, grid: GridSize, first_row: u16) -> i32 {
+        let y = y as f32 - self.padding;
+        let top = self.row_top(f32::from(first_row));
+        let bottom = self.row_top(f32::from(grid.rows));
+        if y < top {
+            ((top - y) / self.cell.height).ceil() as i32
+        } else if y >= bottom {
+            -(((y - bottom) / self.cell.height).floor() as i32 + 1)
+        } else {
+            0
+        }
+    }
+
     /// The cell under the pixel `(x, y)` and the half of it the pixel is on.
     /// Positions outside the grid are clamped to its nearest edge.
     pub(crate) fn cell_at(&self, x: f64, y: f64, grid: GridSize) -> (GridPoint, CellSide) {
@@ -116,6 +132,22 @@ mod tests {
         assert_eq!(row_at(36.0), 0, "the whole bar is row 0");
         assert_eq!(row_at(37.0), 1);
         assert_eq!(row_at(57.0), 2);
+    }
+
+    #[test]
+    fn rows_outside_the_terminal_are_counted_from_its_edges() {
+        // Rows span the pixels 5..405.
+        assert_eq!(LAYOUT.rows_outside(5.0, GRID, 0), 0);
+        assert_eq!(LAYOUT.rows_outside(404.0, GRID, 0), 0);
+        assert_eq!(LAYOUT.rows_outside(4.0, GRID, 0), 1);
+        assert_eq!(LAYOUT.rows_outside(-30.0, GRID, 0), 2);
+        assert_eq!(LAYOUT.rows_outside(405.0, GRID, 0), -1);
+        assert_eq!(LAYOUT.rows_outside(450.0, GRID, 0), -3);
+        // With a tab bar of 32 pixels, the bar is above the terminal.
+        let layout = Layout { header_extra: 12.0, ..LAYOUT };
+        assert_eq!(layout.rows_outside(36.0, GRID, 1), 1);
+        assert_eq!(layout.rows_outside(37.0, GRID, 1), 0);
+        assert_eq!(layout.rows_outside(417.0, GRID, 1), -1);
     }
 
     #[test]

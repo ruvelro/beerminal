@@ -43,6 +43,7 @@ impl Config {
                 let max = Self::MAX_NOTIFY_SECONDS as f32;
                 self.notify_after_seconds = number_in(key, value, 0.0, max)?.round() as u32;
             }
+            "bell.sound" => self.bell_sound = flag(key, value)?,
             "session.restore" => self.restore_session = flag(key, value)?,
             "tabs.always_show_bar" => self.tab_bar_always = flag(key, value)?,
             _ => match key.strip_prefix("snippets.") {

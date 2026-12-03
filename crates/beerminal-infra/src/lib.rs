@@ -17,6 +17,7 @@ mod shell_files;
 mod sqlite_history;
 mod text_file;
 mod theme_file;
+mod theme_import;
 mod window_state;
 
 pub use clipboard::SystemClipboard;

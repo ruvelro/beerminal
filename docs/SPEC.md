@@ -1,4 +1,4 @@
-# Beerminal — Especificación v0.1
+# 🍺 Beerminal — Especificación v0.1
 
 Estado: **M0 a M7 implementados**, salvo los paneles divididos de M7 (aplazados).
 
@@ -457,9 +457,9 @@ Cada hito termina con algo usable y con las mediciones del apartado 2 repetidas.
   control, y la shell solo lista o lee, nunca evalúa. Solo se pregunta mientras hay un prompt
   esperando, como máximo 48 veces por línea, y archivos de hasta 256 KB. Tab no bloquea: si la
   respuesta aún no ha llegado, se completa cuando llega.
-- **Pendiente de M5:** sesiones SSH
-  anidadas, fish, y probarlo contra un servidor SSH real: las pruebas usan un `ssh` simulado que
-  ejecuta el comando remoto con otra carpeta personal y otra shell en esta misma máquina.
+- **Pendiente de M5:** sesiones SSH anidadas y fish. Las pruebas automáticas usan un `ssh`
+  simulado que ejecuta el comando remoto con otra carpeta personal y otra shell en esta misma
+  máquina; contra servidores reales lo ha probado el usuario a mano.
 - **Diagnóstico con IA (M6):** desactivado hasta elegir `ai.provider`. Tras un fallo se ofrece
   `⌘I`; la primera vez por proveedor se muestra lo que se va a enviar y hay que aceptarlo (se
   recuerda). `ai.automatic = true` lo lanza solo, respetando ese consentimiento. No se ofrece para
@@ -508,9 +508,8 @@ Cada hito termina con algo usable y con las mediciones del apartado 2 repetidas.
 - **Restauración (M7):** al salir se guardan los directorios de las pestañas locales en
   `~/Library/Application Support/beerminal/window-state` y se reabren al iniciar
   (`session.restore = false` lo desactiva). No se restauran conexiones SSH ni el contenido.
-- **Sin verificar en M7:** en la ventana real solo se han comprobado la barra de pestañas, la
-  restauración y el guardado al salir. Los atajos (`⌘T`, `⌘F`, `⌘P`), el clic en la barra y las
-  notificaciones no se han probado a mano; su lógica tiene pruebas automáticas.
+- **Verificación de M7:** la barra de pestañas, la restauración, el guardado al salir y los
+  atajos (`⌘T`, `⌘F`, `⌘P`) los ha probado el usuario en la ventana real.
 - **Cerrar pestañas:** `⌘W`, la `×` y el botón central nunca cierran la ventana: al cerrar la
   única pestaña queda una nueva. La ventana se cierra con `⌘Q`, el botón rojo o cuando termina
   la shell de la última pestaña (`exit`). La barra se dibuja más alta que una fila de texto y la
@@ -528,8 +527,22 @@ Cada hito termina con algo usable y con las mediciones del apartado 2 repetidas.
 - **Dependencias:** `cargo audit` avisa de `lru 0.16` (fallo de solidez en `pop`, llega por
   glyphon 0.12) y de `ttf-parser` sin mantenimiento; ninguno tiene arreglo sin cambiar de versión
   de glyphon. `webpki-roots` usa la licencia CDLA-Permissive-2.0, permitida en `deny.toml`.
-- **Pendiente de M1:** campana, importador de temas, subrayado de
-  enlaces al pasar el ratón, desplazamiento automático al seleccionar más allá del borde.
+- **Campana (M1):** suena la alerta del sistema (con `osascript`, como las notificaciones; las
+  campanas a menos de 300 ms suenan como una) y, con la ventana sin foco, el Dock pide atención.
+  `bell.sound = false` la silencia. No hay campana visual.
+- **Temas de otros terminales (M1):** en lugar de un importador que convierta archivos, la
+  carpeta de temas admite directamente los de Alacritty (`.toml` con `[colors.*]`) y los de
+  iTerm2 (`.itermcolors`, leído sin analizador de XML). Los colores que falten dan el mismo
+  aviso que en un tema propio.
+- **Enlaces (M1):** el enlace bajo el puntero se subraya; con `⌘` pulsada el puntero es una
+  mano. No se resaltan mientras un programa captura el ratón.
+- **Selección más allá del borde (M1):** arrastrando por encima o por debajo del terminal, el
+  historial de pantalla se desplaza cada 50 ms, de 1 a 5 líneas según la distancia. Es el único
+  temporizador del programa y solo existe mientras dura ese arrastre.
+- **Sin verificar de M1:** estos cuatro puntos tienen pruebas automáticas de su lógica, pero no
+  se han probado a mano en la ventana.
+- **Nombre:** el programa se presenta como «🍺 Beerminal» (título de la ventana y nombre de la
+  aplicación). El ejecutable, el identificador y las carpetas siguen siendo `beerminal`.
 - **Mensajes:** los avisos de configuración mezclan español con el detalle del error en inglés.
 
 ## 10. Preguntas abiertas

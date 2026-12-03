@@ -1,4 +1,4 @@
-# Configuración de Beerminal
+# 🍺 Configuración de Beerminal
 
 Todo es opcional: sin archivos, Beerminal usa los valores por defecto.
 
@@ -58,6 +58,9 @@ entries = 20000         # comandos guardados por servidor, de 100 a 1000000
 [notify]
 after_seconds = 10      # avisar al acabar comandos así de largos si no estás mirando; 0: nunca
 
+[bell]
+sound = true            # sonido de alerta de macOS cuando un programa hace sonar la campana
+
 [session]
 restore = true          # reabrir las pestañas (y sus directorios) de la última vez
 
@@ -88,6 +91,20 @@ ansi = [
 ]
 ```
 
+### Temas de Alacritty y de iTerm2
+
+No hace falta convertirlos: copia el archivo a `~/.config/beerminal/themes/` con un nombre
+válido y úsalo por ese nombre.
+
+| Origen | Archivo | Ejemplo |
+|---|---|---|
+| Alacritty | `.toml` con las secciones `[colors.primary]`, `[colors.normal]` y `[colors.bright]` | `themes/gruvbox.toml` → `name = "gruvbox"` |
+| iTerm2 | `.itermcolors` | `themes/nord.itermcolors` → `name = "nord"` |
+
+Si el tema no trae color de cursor se usa el del texto, y si no trae color de selección se
+calcula a partir del fondo y el texto. Si existen `nombre.toml` y `nombre.itermcolors`, gana el
+`.toml`.
+
 ## Atajos
 
 | Atajo | Acción |
@@ -104,9 +121,10 @@ ansi = [
 | ⌘I | Explicar con IA el último comando fallido |
 | ⌥⌘Z | Deshacer el último cambio de archivo aplicado por la IA |
 | ⇧Re Pág / ⇧Av Pág | Recorrer el historial de pantalla |
-| ⌘+clic | Abrir un enlace `http`, `https` o `file` |
+| ⌘+clic | Abrir un enlace `http`, `https` o `file`. El enlace se subraya al pasar el ratón por encima y, con ⌘ pulsada, el puntero cambia a una mano |
 | Doble / triple clic | Seleccionar palabra / línea |
 | ⇧+arrastrar | Seleccionar texto aunque el programa capture el ratón |
+| Arrastrar más allá del borde | La selección sigue y el historial de pantalla se desplaza, más rápido cuanto más lejos |
 
 ## Editor de línea e historial
 
@@ -180,6 +198,9 @@ Cuando un comando falla aparece `✗ código N · ⌘I: explicar con IA`. Al pul
   muestra en gris y pregunta «¿Querías decir…?» en la última línea: `→` la acepta, cualquier otra
   tecla la descarta. También en los servidores, con los comandos de su shell. Entre candidatos igual
   de cercanos gana el que tiene las mismas letras en otro orden. No se usa IA ni se ejecuta nada.
+- Cuando un programa hace sonar la campana suena la alerta de macOS (`bell.sound = false` la
+  silencia); si la ventana está en segundo plano, el icono del Dock pide atención, y si es otra
+  pestaña, se marca con `•`.
 - Los comandos largos avisan con una notificación de macOS al terminar si la ventana no tiene el
   foco o estás en otra pestaña.
 - Al salir se recuerdan las pestañas y sus directorios (no las conexiones SSH).

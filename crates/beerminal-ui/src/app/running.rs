@@ -1,8 +1,10 @@
 //! State of an open terminal window and its drawing.
 
 use std::sync::Arc;
+use std::time::Instant;
 
 use beerminal_core::keys::Modifiers;
+use beerminal_core::links::underline_link_at;
 use beerminal_core::ports::{
     AiProvider, Clipboard, Notifier, RemoteHostStore, ScrollRequest, Settings, SettingsSource,
     UrlOpener, WindowStateStore,
@@ -69,6 +71,8 @@ pub(crate) struct Running {
     pub(crate) modifiers: Modifiers,
     cell: CellPixels,
     pub(super) mouse: MouseState,
+    /// When the bell last sounded, to not ring it in bursts.
+    pub(super) last_bell: Option<Instant>,
     pub(super) renderer: TerminalRenderer,
     on_first_frame: Option<Box<dyn FnOnce()>>,
     // Declared last: the window must outlive everything that draws into it.
@@ -174,6 +178,7 @@ impl Running {
             modifiers: Modifiers::NONE,
             cell,
             mouse: MouseState::default(),
+            last_bell: None,
             renderer,
             on_first_frame,
             gpu,
@@ -247,6 +252,7 @@ impl Running {
 
     pub(crate) fn draw(&mut self) -> Result<(), UiError> {
         let palette_colors = self.palette().clone();
+        let link_probe = self.link_probe();
         let tab = &mut self.tab;
         tab.session.snapshot(&mut tab.snapshot);
         tab.prompt.overlay(&mut tab.snapshot);
@@ -257,6 +263,9 @@ impl Running {
         }
         if let Some(palette) = &self.palette {
             overlay_panel(&mut tab.snapshot, &palette.lines());
+        }
+        if let Some(point) = link_probe {
+            underline_link_at(&mut tab.snapshot, point);
         }
         paint_block_cursor(&mut tab.snapshot, &palette_colors);
         match (&tab.find, &tab.notice) {

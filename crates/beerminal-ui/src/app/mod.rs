@@ -5,7 +5,9 @@ mod assist;
 mod assist_tests;
 mod assist_view;
 mod assist_window;
+mod autoscroll;
 mod find;
+mod hover;
 mod keyboard;
 mod lookup;
 mod messages;
@@ -25,6 +27,8 @@ mod running;
 mod settings;
 mod tab;
 mod tabs;
+
+use std::time::Instant;
 
 use beerminal_core::diagnosis::Diagnosis;
 use beerminal_core::ports::{AiError, SessionEvent};
@@ -97,6 +101,13 @@ impl ApplicationHandler<AppEvent> for App {
         }
     }
 
+    fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        // The only timer: it runs while a selection is dragged past an edge.
+        let wake =
+            self.running.as_mut().and_then(|running| running.autoscroll_tick(Instant::now()));
+        event_loop.set_control_flow(wake.map_or(ControlFlow::Wait, ControlFlow::WaitUntil));
+    }
+
     fn user_event(&mut self, event_loop: &ActiveEventLoop, event: AppEvent) {
         let Some(running) = &mut self.running else { return };
         let result = match event {
@@ -129,7 +140,7 @@ impl ApplicationHandler<AppEvent> for App {
             }
             WindowEvent::RedrawRequested => running.draw(),
             WindowEvent::ModifiersChanged(modifiers) => {
-                running.modifiers = input::modifiers(modifiers.state());
+                running.modifiers_changed(input::modifiers(modifiers.state()));
                 Ok(())
             }
             WindowEvent::KeyboardInput { event, .. } => running.key(&event).map(|close| {
@@ -140,6 +151,10 @@ impl ApplicationHandler<AppEvent> for App {
             WindowEvent::Ime(Ime::Commit(text)) => running.text_input(text),
             WindowEvent::CursorMoved { position, .. } => {
                 running.pointer_moved(position.x, position.y)
+            }
+            WindowEvent::CursorLeft { .. } => {
+                running.pointer_left();
+                Ok(())
             }
             WindowEvent::MouseInput { state, button, .. } => running.mouse_button(state, button),
             WindowEvent::MouseWheel { delta, .. } => running.wheel(delta),
