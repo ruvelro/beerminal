@@ -171,7 +171,9 @@ dependencies = [
 name = "beerminal-ai"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "beerminal-core",
+ "ring",
  "serde_json",
  "ureq",
 ]

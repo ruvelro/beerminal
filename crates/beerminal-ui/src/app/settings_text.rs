@@ -12,7 +12,15 @@ pub(super) const THEME_HINT: &str =
 pub(super) const SAVED: &str = "Guardado en config.toml";
 pub(super) const KEY_SAVED: &str = "Clave guardada en el llavero de macOS";
 pub(super) const KEY_NOT_NEEDED: &str =
-    "Este proveedor no usa clave: elige antes anthropic u openai";
+    "Este proveedor no usa clave: elige antes anthropic, openai u openrouter";
+pub(super) const NO_SIGN_IN: &str =
+    "Este proveedor no tiene inicio de sesión: elige anthropic, openrouter o chatgpt";
+pub(super) const SIGNING_IN: &str =
+    "Abriendo el navegador… termina allí; Beerminal espera hasta 5 minutos";
+pub(super) const SIGNING_OUT: &str = "Cerrando la sesión…";
+pub(super) const ALREADY_SIGNING_IN: &str = "Ya hay un inicio de sesión en curso";
+pub(super) const ACCOUNT_LABEL: &str = "IA: cuenta (inicio de sesión)";
+pub(super) const NO_ACCOUNT: &str = "no disponible con este proveedor";
 pub(super) const NOT_A_NUMBER: &str = "Escribe un número";
 pub(super) const EMPTY: &str = "No puede quedar vacío";
 pub(super) const API_KEY_LABEL: &str = "IA: clave de la API";
@@ -62,6 +70,7 @@ pub(super) fn shown(value: &ConfigValue) -> String {
 /// What the row of the API key says about it.
 pub(super) fn key_status(provider: AiProviderKind, stored: bool) -> &'static str {
     match (provider.key_account(), stored) {
+        (None, _) if provider == AiProviderKind::ChatGpt => "no hace falta: inicia sesión",
         (None, _) => "no hace falta",
         (Some(_), true) => "guardada en el llavero",
         (Some(_), false) => "sin clave",

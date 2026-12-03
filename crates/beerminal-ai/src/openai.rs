@@ -1,4 +1,5 @@
-//! Any service that speaks the OpenAI chat completions protocol.
+//! Any service that speaks the OpenAI chat completions protocol, OpenRouter
+//! among them.
 
 use std::sync::Arc;
 
@@ -9,11 +10,39 @@ use serde_json::json;
 use crate::http::{post_json, status_error};
 use crate::reply::diagnosis_from_text;
 
-const DEFAULT_ENDPOINT: &str = "https://api.openai.com/v1";
-/// The account under which the API key is stored.
-const KEY_ACCOUNT: &str = "openai";
+/// Where a service is and how to address it.
+struct Service {
+    /// Shown to the user; `None` shows the endpoint instead.
+    name: Option<&'static str>,
+    endpoint: &'static str,
+    /// The account under which its API key is stored.
+    key_account: &'static str,
+    /// The model to use when none is configured.
+    default_model: Option<&'static str>,
+    /// Sent with every request.
+    headers: &'static [(&'static str, &'static str)],
+}
+
+const OPENAI: Service = Service {
+    name: None,
+    endpoint: "https://api.openai.com/v1",
+    key_account: "openai",
+    default_model: None,
+    headers: &[],
+};
+
+/// OpenRouter picks a model for each request unless one is configured.
+const OPENROUTER: Service = Service {
+    name: Some("OpenRouter"),
+    endpoint: "https://openrouter.ai/api/v1",
+    key_account: "openrouter",
+    default_model: Some("openrouter/auto"),
+    // How OpenRouter credits requests to an application.
+    headers: &[("http-referer", "https://github.com/ruvelro/beerminal"), ("x-title", "Beerminal")],
+};
 
 pub(crate) struct OpenAiCompatible {
+    service: &'static Service,
     model: Option<String>,
     endpoint: String,
     secrets: Arc<dyn SecretStore>,
@@ -25,13 +54,33 @@ impl OpenAiCompatible {
         endpoint: Option<String>,
         secrets: Arc<dyn SecretStore>,
     ) -> Self {
-        Self { model, endpoint: endpoint.unwrap_or_else(|| DEFAULT_ENDPOINT.to_owned()), secrets }
+        Self::with_service(&OPENAI, model, endpoint, secrets)
+    }
+
+    pub(crate) fn openrouter(
+        model: Option<String>,
+        endpoint: Option<String>,
+        secrets: Arc<dyn SecretStore>,
+    ) -> Self {
+        Self::with_service(&OPENROUTER, model, endpoint, secrets)
+    }
+
+    fn with_service(
+        service: &'static Service,
+        model: Option<String>,
+        endpoint: Option<String>,
+        secrets: Arc<dyn SecretStore>,
+    ) -> Self {
+        let model = model.or_else(|| service.default_model.map(str::to_owned));
+        let endpoint = endpoint.unwrap_or_else(|| service.endpoint.to_owned());
+        Self { service, model, endpoint, secrets }
     }
 }
 
 impl AiProvider for OpenAiCompatible {
     fn label(&self) -> String {
-        format!("{} ({})", self.endpoint, self.model.as_deref().unwrap_or("sin modelo"))
+        let name = self.service.name.unwrap_or(&self.endpoint);
+        format!("{name} ({})", self.model.as_deref().unwrap_or("sin modelo"))
     }
 
     fn diagnose(&self, request: &AiRequest) -> Result<Diagnosis, AiError> {
@@ -39,12 +88,14 @@ impl AiProvider for OpenAiCompatible {
             AiError::NotConfigured("falta ai.model en la configuración".to_owned())
         })?;
         // Local servers usually need no key; hosted ones will answer 401 without it.
-        let headers: Vec<(&str, String)> = self
+        let mut headers: Vec<(&str, String)> = self
             .secrets
-            .secret(KEY_ACCOUNT)
+            .secret(self.service.key_account)
             .map(|key| ("authorization", format!("Bearer {key}")))
             .into_iter()
             .collect();
+        headers
+            .extend(self.service.headers.iter().map(|(name, value)| (*name, (*value).to_owned())));
         let body = json!({
             "model": model,
             "messages": [
@@ -89,6 +140,25 @@ mod tests {
         assert_eq!(body["model"], "modelo-x");
         assert_eq!(body["messages"][0]["role"], "system");
         assert_eq!(body["messages"][1]["content"], "m");
+    }
+
+    #[test]
+    fn openrouter_names_the_application_and_routes_by_default() {
+        let reply = json!({"choices": [{"message": {"content": "{\"explanation\":\"x\",\"action\":\"none\"}"}}]});
+        let (endpoint, received) = serve_once(200, &reply.to_string());
+        let provider = OpenAiCompatible::openrouter(
+            None,
+            Some(endpoint),
+            Arc::new(FixedSecrets(Some("sk-or".to_owned()))),
+        );
+        assert_eq!(provider.label(), "OpenRouter (openrouter/auto)");
+        let request = AiRequest { system: "s".to_owned(), message: "m".to_owned() };
+        provider.diagnose(&request).unwrap();
+        let received = received.recv().unwrap();
+        assert_eq!(received.header("authorization").as_deref(), Some("Bearer sk-or"));
+        assert_eq!(received.header("x-title").as_deref(), Some("Beerminal"));
+        let body: Value = serde_json::from_str(&received.body).unwrap();
+        assert_eq!(body["model"], "openrouter/auto");
     }
 
     #[test]

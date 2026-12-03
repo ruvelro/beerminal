@@ -33,6 +33,8 @@ pub struct DataPaths {
     pub patch_backups: PathBuf,
     /// The tabs open when the window was last closed.
     pub window_state: PathBuf,
+    /// The ChatGPT sign-in (owner-only file).
+    pub chatgpt_credentials: PathBuf,
 }
 
 impl DataPaths {
@@ -45,6 +47,7 @@ impl DataPaths {
             history_db: data.join("history.db"),
             patch_backups: data.join("backups"),
             window_state: data.join("window-state"),
+            chatgpt_credentials: data.join("chatgpt.json"),
         }
     }
 }

@@ -13,6 +13,10 @@ pub enum AiProviderKind {
     OpenAi,
     /// A model running on this machine with Ollama.
     Ollama,
+    /// Any model through OpenRouter, with a key from the Keychain or from signing in.
+    OpenRouter,
+    /// The user's ChatGPT plan, after signing in with ChatGPT.
+    ChatGpt,
 }
 
 /// What to do when the shell connects to a server.

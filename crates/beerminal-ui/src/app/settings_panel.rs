@@ -19,6 +19,8 @@ enum Row {
     Setting(&'static SettingInfo),
     /// The provider's API key: kept in the Keychain, not in the configuration.
     ApiKey,
+    /// Signing in to the provider's account through the browser.
+    Account,
 }
 
 /// What the user asked for with a key.
@@ -32,6 +34,8 @@ pub(crate) enum SettingsAction {
         value: Option<ConfigValue>,
     },
     StoreKey(String),
+    SignIn,
+    SignOut,
 }
 
 /// The settings panel while it is open.
@@ -44,22 +48,30 @@ pub(crate) struct SettingsPanel {
     status: Option<(String, PanelTone)>,
     /// Whether the Keychain has a key for the configured provider.
     pub(super) key_stored: bool,
+    /// What the account row says; `None` if the provider has no sign-in.
+    pub(super) account: Option<String>,
 }
 
 fn rows() -> Vec<Row> {
-    let mut rows = Vec::with_capacity(SETTINGS.len() + 1);
+    let mut rows = Vec::with_capacity(SETTINGS.len() + 2);
     for setting in SETTINGS {
         rows.push(Row::Setting(setting));
         if setting.key == KEY_FOLLOWS {
             rows.push(Row::ApiKey);
+            rows.push(Row::Account);
         }
     }
     rows
 }
 
 impl SettingsPanel {
-    pub(super) fn new(key_stored: bool) -> Self {
-        Self { key_stored, ..Self::default() }
+    pub(super) fn new(key_stored: bool, account: Option<String>) -> Self {
+        Self { key_stored, account, ..Self::default() }
+    }
+
+    /// Says that something is under way.
+    pub(super) fn working(&mut self, message: &str) {
+        self.status = Some((message.to_owned(), PanelTone::Muted));
     }
 
     pub(super) fn succeeded(&mut self, message: &str) {
@@ -93,6 +105,11 @@ impl SettingsPanel {
             Key::Named(NamedKey::Up) => self.selected = self.selected.saturating_sub(1),
             Key::Named(NamedKey::Down) => self.selected = (self.selected + 1).min(rows.len() - 1),
             Key::Named(NamedKey::Enter) | Key::Char(' ') => return self.change(row, config),
+            Key::Named(NamedKey::Backspace | NamedKey::Delete)
+                if row == Row::Account && self.account.is_some() =>
+            {
+                return SettingsAction::SignOut;
+            }
             _ => {}
         }
         SettingsAction::Stay
@@ -100,13 +117,18 @@ impl SettingsPanel {
 
     /// Enter on a row: flags and choices change at once, the rest are typed.
     fn change(&mut self, row: Row, config: &Config) -> SettingsAction {
-        let Row::Setting(setting) = row else {
-            if config.ai_provider.key_account().is_none() {
+        let setting = match row {
+            Row::Setting(setting) => setting,
+            Row::ApiKey if config.ai_provider.key_account().is_none() => {
                 self.failed(text::KEY_NOT_NEEDED.to_owned());
-            } else {
-                self.editing = Some(String::new());
+                return SettingsAction::Stay;
             }
-            return SettingsAction::Stay;
+            Row::ApiKey => return self.edit(String::new()),
+            Row::Account if self.account.is_none() => {
+                self.failed(text::NO_SIGN_IN.to_owned());
+                return SettingsAction::Stay;
+            }
+            Row::Account => return SettingsAction::SignIn,
         };
         let save = |value| SettingsAction::Save { key: setting.key, value: Some(value) };
         match (setting.kind, config.value_of(setting.key)) {
@@ -151,7 +173,9 @@ impl SettingsPanel {
     /// What to do with the value typed for `row`.
     fn typed(&mut self, row: Row, input: &str) -> SettingsAction {
         let setting = match row {
+            // The account row is never typed into.
             Row::ApiKey if input.is_empty() => return SettingsAction::Stay,
+            Row::Account => return SettingsAction::Stay,
             Row::ApiKey => return SettingsAction::StoreKey(input.to_owned()),
             Row::Setting(setting) => setting,
         };
@@ -188,6 +212,7 @@ impl SettingsPanel {
             let label = match row {
                 Row::Setting(setting) => text::label(setting.key),
                 Row::ApiKey => text::API_KEY_LABEL,
+                Row::Account => text::ACCOUNT_LABEL,
             };
             let text = format!("{label:<LABEL_WIDTH$}{value}");
             lines.push(PanelLine { text, selected, tone: PanelTone::Normal });
@@ -199,6 +224,7 @@ impl SettingsPanel {
     fn value(&self, row: Row, config: &Config) -> String {
         match row {
             Row::ApiKey => text::key_status(config.ai_provider, self.key_stored).to_owned(),
+            Row::Account => self.account.clone().unwrap_or_else(|| text::NO_ACCOUNT.to_owned()),
             Row::Setting(setting) => {
                 config.value_of(setting.key).map(|value| text::shown(&value)).unwrap_or_default()
             }
@@ -226,7 +252,7 @@ impl SettingsPanel {
 /// What is being typed, with a cursor; a key is never shown.
 fn typed_value(row: Row, input: &str) -> String {
     match row {
-        Row::ApiKey => format!("{}▏", "•".repeat(input.chars().count())),
+        Row::ApiKey | Row::Account => format!("{}▏", "•".repeat(input.chars().count())),
         Row::Setting(_) => format!("{input}▏"),
     }
 }

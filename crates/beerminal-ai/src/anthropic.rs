@@ -1,5 +1,6 @@
 //! Claude, through Anthropic's Messages API.
 
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use beerminal_core::diagnosis::Diagnosis;
@@ -8,6 +9,7 @@ use serde_json::{json, Value};
 
 use crate::http::{post_json, status_error};
 use crate::reply::diagnosis_from_text;
+use crate::sign_in::ant;
 
 const DEFAULT_ENDPOINT: &str = "https://api.anthropic.com";
 const DEFAULT_MODEL: &str = "claude-opus-5-5";
@@ -31,6 +33,9 @@ pub(crate) struct Anthropic {
     model: String,
     endpoint: String,
     secrets: Arc<dyn SecretStore>,
+    /// Anthropic's `ant` command, whose Console sign-in is used when the
+    /// Keychain has no key.
+    ant: Option<PathBuf>,
 }
 
 impl Anthropic {
@@ -38,12 +43,28 @@ impl Anthropic {
         model: Option<String>,
         endpoint: Option<String>,
         secrets: Arc<dyn SecretStore>,
+        ant: Option<PathBuf>,
     ) -> Self {
         Self {
             model: model.unwrap_or_else(|| DEFAULT_MODEL.to_owned()),
             endpoint: endpoint.unwrap_or_else(|| DEFAULT_ENDPOINT.to_owned()),
             secrets,
+            ant,
         }
+    }
+
+    /// The header that authenticates a request: the Keychain's API key, or
+    /// else a token of the Console sign-in.
+    fn credential(&self) -> Result<(&'static str, String), AiError> {
+        if let Some(key) = self.secrets.secret(KEY_ACCOUNT) {
+            return Ok(("x-api-key", key));
+        }
+        let program = self.ant.as_deref().ok_or_else(|| {
+            AiError::NotConfigured(
+                "no hay clave de API de Anthropic en el llavero ni sesión de Console".to_owned(),
+            )
+        })?;
+        Ok(("authorization", format!("Bearer {}", ant::access_token(program)?)))
     }
 
     fn request_body(&self, request: &AiRequest) -> Value {
@@ -75,10 +96,7 @@ impl AiProvider for Anthropic {
     }
 
     fn diagnose(&self, request: &AiRequest) -> Result<Diagnosis, AiError> {
-        let key = self.secrets.secret(KEY_ACCOUNT).ok_or_else(|| {
-            AiError::NotConfigured("no hay clave de API de Anthropic en el llavero".to_owned())
-        })?;
-        let mut headers = vec![("x-api-key", key), ("anthropic-version", API_VERSION.to_owned())];
+        let mut headers = vec![self.credential()?, ("anthropic-version", API_VERSION.to_owned())];
         if self.uses_fallback() {
             headers.push(("anthropic-beta", FALLBACK_BETA.to_owned()));
         }
@@ -150,6 +168,7 @@ mod tests {
             model.map(str::to_owned),
             Some(endpoint),
             Arc::new(FixedSecrets(key.map(str::to_owned))),
+            None,
         )
     }
 

@@ -117,7 +117,12 @@ fn ai_provider(key: &str, value: &ConfigValue) -> Result<AiProviderKind, ConfigE
         "anthropic" => Ok(AiProviderKind::Anthropic),
         "openai" => Ok(AiProviderKind::OpenAi),
         "ollama" => Ok(AiProviderKind::Ollama),
-        _ => Err(ConfigError::invalid(key, "\"none\", \"anthropic\", \"openai\" or \"ollama\"")),
+        "openrouter" => Ok(AiProviderKind::OpenRouter),
+        "chatgpt" => Ok(AiProviderKind::ChatGpt),
+        _ => Err(ConfigError::invalid(
+            key,
+            "\"none\", \"anthropic\", \"openai\", \"ollama\", \"openrouter\" or \"chatgpt\"",
+        )),
     }
 }
 

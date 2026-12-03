@@ -1,6 +1,7 @@
 //! Ports: the interfaces the core expects the outer layers to implement.
 
 mod ai;
+mod ai_accounts;
 mod clipboard;
 mod files;
 mod history;
@@ -14,6 +15,7 @@ mod terminal;
 mod window_state;
 
 pub use ai::{AiError, AiProvider, AiRequest};
+pub use ai_accounts::{AiAccounts, NoAiAccounts};
 pub use clipboard::{Clipboard, ClipboardError};
 pub use files::{DirEntry, FileSystem, NoFiles};
 pub use history::{HistoryError, HistoryStore, NoHistory};

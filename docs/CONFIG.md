@@ -64,8 +64,8 @@ integration = true      # bloques y códigos de salida (zsh y bash); no toca tus
 integration = "ask"     # integrar la shell de los servidores: "ask", "always" o "never"
 
 [ai]
-provider = "none"       # "anthropic", "openai" (o compatible) u "ollama"; "none" lo desactiva
-model = "claude-opus-5-5"   # opcional con Anthropic; obligatorio con los demás
+provider = "none"       # "anthropic", "openai" (o compatible), "ollama", "openrouter" o "chatgpt"; "none" lo desactiva
+model = "claude-opus-5-5"   # opcional con anthropic, openrouter y chatgpt; obligatorio con los demás
 endpoint = "https://..."    # opcional; https salvo en localhost
 automatic = false       # true: explicar cada fallo sin pulsar ⌘I
 
@@ -196,14 +196,40 @@ conexión es un `ssh` normal. Los comandos directos (`ssh servidor uptime`), los
 ## Explicar errores con IA
 
 Desactivado por defecto. Para usarlo, abre los ajustes (`⌘,`), elige el proveedor en «IA:
-proveedor» y, si necesita clave, pégala en «IA: clave de la API». Ollama no usa clave.
+proveedor» y, según el proveedor, pega su clave en «IA: clave de la API» o inicia sesión en «IA:
+cuenta» (Intro abre el navegador; `⌫` cierra la sesión donde se puede).
 
-La clave se guarda en el llavero de macOS, con el servicio `beerminal` y la cuenta `anthropic`
-u `openai`. También puedes guardarla tú desde otro terminal:
+| Proveedor | Cómo se identifica | Quién paga |
+|---|---|---|
+| `anthropic` | Clave del llavero o, si no hay, la sesión de Claude Console de [`ant`](https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart) | Tu organización de Console |
+| `openai` | Clave del llavero (opcional con servidores locales compatibles) | Tu cuenta de la API |
+| `openrouter` | Clave del llavero o «Conectar con OpenRouter», que crea una clave tuya y la guarda en el llavero | Tus créditos de OpenRouter |
+| `chatgpt` | «Continue with ChatGPT»: inicio de sesión con tu cuenta | Tu plan de ChatGPT (Plus, Pro…) |
+| `ollama` | Nada: es local | Nadie |
+
+- **Claude:** Anthropic no permite que otras aplicaciones usen una suscripción de claude.ai; lo
+  que ofrece es iniciar sesión en Claude Console. Instala `ant` (`brew install
+  anthropics/tap/ant`) y pulsa Intro en «IA: cuenta»: Beerminal lanza `ant auth login`, abre la
+  página en tu navegador y `ant` guarda y renueva la sesión. Beerminal le pide un token en cada
+  petición y nunca lee sus archivos. Para cerrar la sesión, `ant auth logout` (afecta a todo lo
+  que use `ant`, incluido Claude Code si inició sesión en Console sin clave).
+- **ChatGPT:** usa el inicio de sesión de OpenAI para aplicaciones de código abierto locales. La
+  primera vez registra Beerminal en tu cuenta y te pide permiso para usar tu plan. Las peticiones
+  van a la API pública de respuestas sin guardarse en OpenAI (`store: false`). Sin `ai.model` se
+  usa el primer modelo que ofrece tu cuenta. Si llegas al límite de uso del plan para apps, lo
+  verás en ChatGPT → Ajustes → Uso.
+- **OpenRouter:** sin `ai.model` elige el modelo `openrouter/auto`. Las peticiones se identifican
+  como «Beerminal».
+
+Las claves se guardan en el llavero de macOS, con el servicio `beerminal` y la cuenta
+`anthropic`, `openai` u `openrouter`. También puedes guardarlas tú desde otro terminal:
 
 ```bash
 security add-generic-password -s beerminal -a anthropic -w
 ```
+
+La sesión de ChatGPT se guarda en `~/Library/Application Support/beerminal/chatgpt.json`, legible
+solo por tu usuario, como indica la guía de OpenAI. Al cerrarla se revoca en OpenAI y se borra.
 
 Cuando un comando falla aparece `✗ código N · ⌘I: explicar con IA`. Al pulsar `⌘I`:
 

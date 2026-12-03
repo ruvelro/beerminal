@@ -6,8 +6,8 @@ use std::time::Instant;
 use beerminal_core::keys::Modifiers;
 use beerminal_core::links::underline_link_at;
 use beerminal_core::ports::{
-    AiProvider, Clipboard, Notifier, RemoteHostStore, ScrollRequest, SecretStore, Settings,
-    SettingsSource, UrlOpener, WindowStateStore,
+    AiAccounts, AiProvider, Clipboard, Notifier, RemoteHostStore, ScrollRequest, SecretStore,
+    Settings, SettingsSource, UrlOpener, WindowStateStore,
 };
 use beerminal_core::screen::{
     overlay_notice, overlay_panel, CellPixels, GridPoint, GridSize, ScreenSnapshot, TabBar,
@@ -64,6 +64,9 @@ pub(crate) struct Running {
     /// The provider the assistant asks, shared with the request thread.
     pub(super) ai_provider: Option<Arc<dyn AiProvider>>,
     pub(super) ai_factory: AiFactory,
+    pub(super) ai_accounts: Arc<dyn AiAccounts>,
+    /// Whether a browser sign-in is waiting for the user.
+    pub(super) signing_in: bool,
     /// Wakes the window from other threads.
     pub(super) proxy: EventLoopProxy<AppEvent>,
     pub(super) appearance: Appearance,
@@ -100,6 +103,7 @@ impl Running {
             notifier,
             window_state,
             ai_factory,
+            ai_accounts,
             secrets,
             patch_writer,
             session_factory,
@@ -177,6 +181,8 @@ impl Running {
             focused,
             ai_provider,
             ai_factory,
+            ai_accounts,
+            signing_in: false,
             proxy,
             appearance,
             scale,
@@ -301,6 +307,7 @@ impl Running {
 
         match present_frame(&mut self.gpu, &mut self.renderer, palette_colors.background)? {
             Presented::Retry => self.request_redraw(),
+            Presented::Hidden => {}
             Presented::Done => {
                 if let Some(callback) = self.on_first_frame.take() {
                     callback();

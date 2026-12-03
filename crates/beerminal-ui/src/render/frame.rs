@@ -16,6 +16,9 @@ pub(crate) enum Presented {
     Done,
     /// The surface was not ready; the caller should request another redraw.
     Retry,
+    /// The window is hidden. Asking again at once would spin the CPU; the
+    /// window is drawn again when it shows or something changes.
+    Hidden,
 }
 
 /// Clears the window to `background` and draws what `renderer` has prepared.
@@ -27,6 +30,7 @@ pub(crate) fn present_frame(
     let frame = match gpu.next_frame()? {
         Frame::Ready(frame) => frame,
         Frame::Retry => return Ok(Presented::Retry),
+        Frame::Hidden => return Ok(Presented::Hidden),
     };
     let view = frame.texture.create_view(&TextureViewDescriptor::default());
     let mut encoder = gpu.device.create_command_encoder(&CommandEncoderDescriptor { label: None });

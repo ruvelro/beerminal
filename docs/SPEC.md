@@ -222,8 +222,9 @@ Reglas del parche de archivo:
 Los comandos propuestos que coinciden con patrones destructivos (`rm -rf`, `sudo`, `dd`, `mkfs`,
 `curl … | sh`, redirecciones sobre dispositivos) se marcan con una advertencia visible.
 
-**Proveedores.** Trait `AiProvider` en el núcleo con tres adaptadores: API de Anthropic, endpoint
-compatible con OpenAI y Ollama local. Proveedor, modelo y prompt de sistema son configurables. Los
+**Proveedores.** Trait `AiProvider` en el núcleo con cinco adaptadores: API de Anthropic, endpoint
+compatible con OpenAI, OpenRouter, el plan de ChatGPT y Ollama local. El puerto `AiAccounts`
+inicia y cierra sesión en el navegador con los que lo permiten. Proveedor, modelo y prompt de sistema son configurables. Los
 detalles de cada API se verifican contra su documentación al implementar M6.
 
 No es un agente: una petición, una respuesta, sin bucle ni herramientas.
@@ -278,7 +279,7 @@ solo apuntan hacia dentro.
 | `beerminal-core` | Dominio: bloques, sesiones, historial, editor de línea, resaltado, motor de completado, redacción, temas, propuestas de IA y su validación. Define los puertos. Sin E/S. | Ninguna relevante (`thiserror`, `serde`) |
 | `beerminal-term` | PTY, emulación (`alacritty_terminal`), filtro de marcas de integración, scripts de shell | `alacritty_terminal` |
 | `beerminal-infra` | SQLite, sistema de archivos, índice del PATH, fuentes de completado, configuración, llavero | `rusqlite`, `toml`, `security-framework` |
-| `beerminal-ai` | Clientes HTTP de los proveedores | `ureq` (con rustls), `serde_json` |
+| `beerminal-ai` | Clientes HTTP de los proveedores e inicios de sesión (PKCE, ID token) | `ureq` (con rustls), `serde_json`, `ring`, `base64` |
 | `beerminal-ui` | Ventana, renderizado, entrada de teclado y ratón, menús | `winit`, `wgpu`, `glyphon` |
 | `beerminal` | Punto de entrada: construye los adaptadores y los inyecta | — |
 
@@ -344,6 +345,7 @@ despierta solo cuando hay algo que dibujar.
 | Contraseñas capturadas | El modo directo nunca registra teclas; solo se guarda lo enviado desde el modo editor |
 | Integración remota no deseada | Consentimiento por host; el script no escribe en el servidor |
 | Cadena de suministro | Dependencias mínimas y auditadas, lockfile versionado |
+| Credenciales de un inicio de sesión | PKCE, `state` y `nonce` nuevos en cada intento; vuelta del navegador solo a `127.0.0.1`/`localhost` en un puerto que elige el sistema; firma del ID token comprobada con las claves publicadas. La sesión de ChatGPT, en un archivo `0600` escrito de forma atómica; la de Claude la guarda `ant` |
 | Tráfico de red inesperado | Las únicas conexiones salientes son al proveedor de IA configurado. Sin telemetría ni actualización automática en la primera versión |
 
 Los logs nunca contienen comandos, salida ni claves; solo eventos y errores internos.
@@ -552,6 +554,34 @@ Cada hito termina con algo usable y con las mediciones del apartado 2 repetidas.
   entrega a `security` por su entrada estándar, no como argumento (visible para otros procesos),
   y después se lee para confirmar que quedó guardada. Solo se admiten caracteres ASCII visibles
   sin comillas ni barra invertida. La clave no pasa por `config.toml`, el historial ni los logs.
+- **Inicios de sesión de IA:** la fila «IA: cuenta» del panel inicia sesión en un hilo aparte y
+  muestra el resultado en el panel o, si se cerró, como aviso.
+  - *OpenRouter:* PKCE con vuelta a `http://localhost:<puerto>/callback`; la clave que emite va al
+    llavero (cuenta `openrouter`). Cerrar sesión no la borra: se anula en openrouter.ai.
+  - *ChatGPT:* «Sign in with ChatGPT» para apps de código abierto locales: registro dinámico
+    (`dynamic_agent_client`, `ext_agent_host_id` como UUID aleatorio), PKCE, vuelta a
+    `http://127.0.0.1:<puerto>/auth/callback`, comprobación del ID token (firma RS256 contra el
+    JWKS de la configuración OpenID, `iss`, `aud`, `exp`, `nonce`) y del permiso
+    `chatgpt.tokens.use.direct`. El token se renueva un minuto antes de caducar, con un candado
+    para no gastar dos veces el mismo token rotatorio; si la renovación se rechaza de forma
+    definitiva se borra y se pide iniciar sesión otra vez. Peticiones a `/v1/responses` con
+    `store: false` y `stream: true`. Se guarda en un archivo y no en el llavero porque los JWT
+    superan el límite de una línea de `security -i` (unos 4 KB, comprobado), y es lo que pide la
+    guía de OpenAI. Dos ventanas de Beerminal no comparten el candado (no hay más de una hoy).
+  - *Claude:* no existe un inicio de sesión de suscripción de claude.ai para terceros. Se usa la
+    sesión de Claude Console de `ant` (`ant auth login --no-browser --callback-port <puerto>`,
+    abriendo nosotros la página que imprime) y `ant auth print-credentials --access-token` en
+    cada petición, con `Authorization: Bearer`. La clave del llavero, si existe, tiene prioridad.
+    Se busca `ant` en `/opt/homebrew/bin`, `/usr/local/bin` y `~/go/bin`, porque una app abierta
+    desde el Finder no hereda el `PATH` de la shell.
+- **Sin verificar de los inicios de sesión:** las piezas (PKCE, servidor local, firma y claims del
+  ID token, lectura del stream, archivo de sesión, `ant` simulado, flujo completo de OpenRouter
+  contra un servidor local) tienen pruebas; ningún inicio de sesión se ha hecho contra los
+  servicios reales, porque requiere tu cuenta. La configuración OpenID y las claves públicas de
+  OpenAI sí se han consultado y coinciden con lo implementado.
+- **Ventana tapada:** si macOS dice que la ventana no se ve (tapada o minimizada), no se pide otro
+  fotograma: antes se reintentaba sin parar, con la CPU al 100 % y la memoria creciendo. Se
+  vuelve a dibujar cuando se destapa o cuando algo cambia.
 - **Sin verificar de los ajustes:** la lógica del panel, la edición del archivo y el mecanismo
   del llavero tienen pruebas, pero el panel no se ha probado a mano en la ventana.
 - **Nombre:** el programa se presenta como «🍺 Beerminal» (título de la ventana y nombre de la

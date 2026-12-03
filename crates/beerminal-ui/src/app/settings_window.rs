@@ -2,10 +2,13 @@
 
 use beerminal_core::config::ConfigValue;
 use beerminal_core::keys::KeyPress;
+use beerminal_core::ports::AiError;
 
+use super::notice::Notice;
 use super::running::Running;
 use super::settings_panel::{SettingsAction, SettingsPanel};
 use super::settings_text as text;
+use super::AppEvent;
 use crate::error::UiError;
 
 impl Running {
@@ -15,7 +18,8 @@ impl Running {
             Some(_) => None,
             None => {
                 self.palette = None;
-                Some(SettingsPanel::new(self.key_stored()))
+                let account = self.ai_accounts.status(self.settings.config.ai_provider);
+                Some(SettingsPanel::new(self.key_stored(), account))
             }
         };
         self.request_redraw();
@@ -41,6 +45,8 @@ impl Running {
             SettingsAction::Close => self.settings_panel = None,
             SettingsAction::Save { key, value } => self.save_setting(key, value)?,
             SettingsAction::StoreKey(secret) => self.store_key(&secret),
+            SettingsAction::SignIn => self.start_account_change(true),
+            SettingsAction::SignOut => self.start_account_change(false),
         }
         self.request_redraw();
         Ok(true)
@@ -73,9 +79,8 @@ impl Running {
         if saved.is_ok() {
             self.reload_settings()?;
         }
-        let key_stored = self.key_stored();
+        self.refresh_account_rows();
         if let Some(panel) = &mut self.settings_panel {
-            panel.key_stored = key_stored;
             match saved {
                 Ok(()) => panel.succeeded(text::SAVED),
                 Err(message) => panel.failed(message),
@@ -99,5 +104,56 @@ impl Running {
                 Err(reason) => panel.failed(text::save_failed(&reason)),
             }
         }
+    }
+
+    /// Brings the key and account rows up to date with the stored credentials.
+    fn refresh_account_rows(&mut self) {
+        let key_stored = self.key_stored();
+        let account = self.ai_accounts.status(self.settings.config.ai_provider);
+        if let Some(panel) = &mut self.settings_panel {
+            panel.key_stored = key_stored;
+            panel.account = account;
+        }
+    }
+
+    /// Signs in to (or out of) the configured provider's account on a
+    /// background thread: it waits for the user in the browser.
+    fn start_account_change(&mut self, sign_in: bool) {
+        let Some(panel) = &mut self.settings_panel else { return };
+        if self.signing_in {
+            panel.failed(text::ALREADY_SIGNING_IN.to_owned());
+            return;
+        }
+        panel.working(if sign_in { text::SIGNING_IN } else { text::SIGNING_OUT });
+        self.signing_in = true;
+        let accounts = std::sync::Arc::clone(&self.ai_accounts);
+        let provider = self.settings.config.ai_provider;
+        let proxy = self.proxy.clone();
+        let spawned = std::thread::Builder::new().name("ai-sign-in".to_owned()).spawn(move || {
+            let result =
+                if sign_in { accounts.sign_in(provider) } else { accounts.sign_out(provider) };
+            let _ = proxy.send_event(AppEvent::Account(result));
+        });
+        if let Err(error) = spawned {
+            self.account_finished(Err(AiError::NotConfigured(error.to_string())));
+        }
+    }
+
+    /// Shows how the sign-in went, in the panel or, if it was closed, as a notice.
+    pub(super) fn account_finished(&mut self, result: Result<String, AiError>) {
+        self.signing_in = false;
+        self.refresh_account_rows();
+        let message = match &result {
+            Ok(message) => message.clone(),
+            Err(error) => format!("No se pudo: {error}"),
+        };
+        match &mut self.settings_panel {
+            Some(panel) => match result {
+                Ok(_) => panel.succeeded(&message),
+                Err(_) => panel.failed(message),
+            },
+            None => self.tab.notice = Some(Notice::info(message)),
+        }
+        self.request_redraw();
     }
 }

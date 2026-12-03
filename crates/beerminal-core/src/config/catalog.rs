@@ -31,7 +31,7 @@ const fn optional(key: &'static str) -> SettingInfo {
 }
 
 const REMOTE_POLICIES: &[&str] = &["ask", "always", "never"];
-const AI_PROVIDERS: &[&str] = &["none", "anthropic", "openai", "ollama"];
+const AI_PROVIDERS: &[&str] = &["none", "anthropic", "openai", "ollama", "openrouter", "chatgpt"];
 
 /// Every setting except the snippets, in the order they are presented.
 pub const SETTINGS: &[SettingInfo] = &[
@@ -69,6 +69,8 @@ impl AiProviderKind {
             Self::Anthropic => "anthropic",
             Self::OpenAi => "openai",
             Self::Ollama => "ollama",
+            Self::OpenRouter => "openrouter",
+            Self::ChatGpt => "chatgpt",
         }
     }
 
@@ -76,8 +78,8 @@ impl AiProviderKind {
     #[must_use]
     pub fn key_account(self) -> Option<&'static str> {
         match self {
-            Self::Anthropic | Self::OpenAi => Some(self.config_name()),
-            Self::None | Self::Ollama => None,
+            Self::Anthropic | Self::OpenAi | Self::OpenRouter => Some(self.config_name()),
+            Self::None | Self::Ollama | Self::ChatGpt => None,
         }
     }
 }
@@ -161,6 +163,8 @@ mod tests {
     fn only_hosted_providers_keep_a_key() {
         assert_eq!(AiProviderKind::Anthropic.key_account(), Some("anthropic"));
         assert_eq!(AiProviderKind::OpenAi.key_account(), Some("openai"));
+        assert_eq!(AiProviderKind::OpenRouter.key_account(), Some("openrouter"));
+        assert_eq!(AiProviderKind::ChatGpt.key_account(), None, "it signs in instead");
         assert_eq!(AiProviderKind::Ollama.key_account(), None);
         assert_eq!(AiProviderKind::None.key_account(), None);
     }

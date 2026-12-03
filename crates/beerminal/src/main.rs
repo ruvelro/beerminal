@@ -57,7 +57,15 @@ fn main() -> ExitCode {
     });
 
     let secrets = Arc::new(KeychainSecrets);
-    let ai_secrets = Arc::clone(&secrets);
+    let chatgpt_credentials =
+        data_home.as_deref().map(|home| DataPaths::under_home(home).chatgpt_credentials);
+    let ai = Arc::new(beerminal_ai::Ai::new(
+        secrets.clone(),
+        Arc::new(SystemOpener),
+        data_home.clone(),
+        chatgpt_credentials,
+    ));
+    let ai_providers = Arc::clone(&ai);
     let services = Services {
         settings: Box::new(FileSettings::new(config_paths)),
         clipboard: Box::new(SystemClipboard::new()),
@@ -68,8 +76,9 @@ fn main() -> ExitCode {
         remote_hosts: remote_hosts(data_home.as_deref()),
         notifier: Box::new(SystemNotifier),
         window_state: window_state(data_home.as_deref()),
-        // The API key is read from the Keychain only when a request is made.
-        ai_factory: Box::new(move |config| beerminal_ai::provider(config, ai_secrets.clone())),
+        // Credentials are read only when a request is made.
+        ai_factory: Box::new(move |config| ai_providers.provider(config)),
+        ai_accounts: ai,
         secrets,
         patch_writer: Arc::new(BackedUpWriter::new(patch_backups(data_home.as_deref()))),
         session_factory,

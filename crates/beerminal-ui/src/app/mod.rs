@@ -53,6 +53,8 @@ pub(crate) enum AppEvent {
     Session(TabId, SessionEvent),
     /// The language model answered (or failed to) question `generation` of a tab.
     Diagnosis { tab: TabId, generation: u64, result: Result<Diagnosis, AiError> },
+    /// A sign-in to (or out of) an AI provider's account ended.
+    Account(Result<String, AiError>),
 }
 
 /// Opens the terminal window and blocks until it is closed.
@@ -117,6 +119,10 @@ impl ApplicationHandler<AppEvent> for App {
             AppEvent::Diagnosis { tab, generation, result } => {
                 running.in_tab(tab, |running| running.diagnosis_arrived(generation, result))
             }
+            AppEvent::Account(result) => {
+                running.account_finished(result);
+                Ok(())
+            }
             AppEvent::Session(tab, event) => running.session_event(tab, event).map(|close| {
                 if close {
                     event_loop.exit();
@@ -142,6 +148,11 @@ impl ApplicationHandler<AppEvent> for App {
                 running.scale_changed(scale_factor as f32)
             }
             WindowEvent::RedrawRequested => running.draw(),
+            // What changed while it was hidden was not drawn.
+            WindowEvent::Occluded(false) => {
+                running.request_redraw();
+                Ok(())
+            }
             WindowEvent::ModifiersChanged(modifiers) => {
                 running.modifiers_changed(input::modifiers(modifiers.state()));
                 Ok(())

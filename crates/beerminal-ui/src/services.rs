@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use beerminal_core::ports::{
-    AiProvider, Clipboard, EventSink, FileSystem, HistoryStore, Notifier, PatchWriter,
+    AiAccounts, AiProvider, Clipboard, EventSink, FileSystem, HistoryStore, Notifier, PatchWriter,
     RemoteHostStore, SecretStore, SessionError, SettingsSource, TerminalSession, UrlOpener,
     WindowStateStore,
 };
@@ -49,6 +49,8 @@ pub struct Services {
     /// Remembers the open tabs between launches.
     pub window_state: Box<dyn WindowStateStore>,
     pub ai_factory: AiFactory,
+    /// Browser sign-in to the providers that offer it.
+    pub ai_accounts: Arc<dyn AiAccounts>,
     /// Where the settings panel keeps the API key the user types.
     pub secrets: Arc<dyn SecretStore>,
     /// Writes file changes proposed by the assistant and accepted by the user.

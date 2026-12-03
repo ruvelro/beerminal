@@ -20,6 +20,8 @@ pub(crate) enum Frame {
     Ready(SurfaceTexture),
     /// The surface was not ready or had to be rebuilt; try again on the next redraw.
     Retry,
+    /// The window cannot be seen (covered or minimized): nothing to draw until it can.
+    Hidden,
 }
 
 /// Everything needed to draw into the window.
@@ -89,7 +91,8 @@ impl Gpu {
     pub(crate) fn next_frame(&mut self) -> Result<Frame, UiError> {
         match self.surface.get_current_texture() {
             CurrentSurfaceTexture::Success(frame) => Ok(Frame::Ready(frame)),
-            CurrentSurfaceTexture::Timeout | CurrentSurfaceTexture::Occluded => Ok(Frame::Retry),
+            CurrentSurfaceTexture::Timeout => Ok(Frame::Retry),
+            CurrentSurfaceTexture::Occluded => Ok(Frame::Hidden),
             CurrentSurfaceTexture::Outdated | CurrentSurfaceTexture::Suboptimal(_) => {
                 self.surface.configure(&self.device, &self.config);
                 Ok(Frame::Retry)

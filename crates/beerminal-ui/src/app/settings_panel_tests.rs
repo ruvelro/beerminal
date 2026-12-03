@@ -103,6 +103,21 @@ fn the_key_is_typed_hidden_and_only_for_providers_that_use_one() {
 }
 
 #[test]
+fn the_account_row_signs_in_and_out_only_where_there_is_a_sign_in() {
+    let config = Config::default();
+    let selected = rows().iter().position(|row| *row == Row::Account).unwrap();
+    let mut panel = SettingsPanel { selected, ..SettingsPanel::default() };
+    assert_eq!(named(&mut panel, NamedKey::Enter, &config), SettingsAction::Stay);
+    assert_eq!(panel.lines(&config).last().unwrap().text, text::NO_SIGN_IN);
+    assert_eq!(named(&mut panel, NamedKey::Backspace, &config), SettingsAction::Stay);
+
+    panel.account = Some("Intro: Continue with ChatGPT".to_owned());
+    assert!(panel.lines(&config).iter().any(|line| line.text.ends_with("Continue with ChatGPT")));
+    assert_eq!(named(&mut panel, NamedKey::Enter, &config), SettingsAction::SignIn);
+    assert_eq!(named(&mut panel, NamedKey::Backspace, &config), SettingsAction::SignOut);
+}
+
+#[test]
 fn escape_cancels_the_edit_first_and_then_closes() {
     let config = Config::default();
     let mut panel = at("font.family");
