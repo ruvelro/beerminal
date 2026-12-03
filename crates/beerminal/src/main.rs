@@ -56,6 +56,8 @@ fn main() -> ExitCode {
         Ok(Box::new(session) as Box<dyn TerminalSession>)
     });
 
+    let secrets = Arc::new(KeychainSecrets);
+    let ai_secrets = Arc::clone(&secrets);
     let services = Services {
         settings: Box::new(FileSettings::new(config_paths)),
         clipboard: Box::new(SystemClipboard::new()),
@@ -67,7 +69,8 @@ fn main() -> ExitCode {
         notifier: Box::new(SystemNotifier),
         window_state: window_state(data_home.as_deref()),
         // The API key is read from the Keychain only when a request is made.
-        ai_factory: Box::new(|config| beerminal_ai::provider(config, Arc::new(KeychainSecrets))),
+        ai_factory: Box::new(move |config| beerminal_ai::provider(config, ai_secrets.clone())),
+        secrets,
         patch_writer: Arc::new(BackedUpWriter::new(patch_backups(data_home.as_deref()))),
         session_factory,
         on_first_frame: trace_first_frame(started),

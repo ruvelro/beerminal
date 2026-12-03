@@ -83,6 +83,7 @@ enum Outcome {
 
 impl Running {
     pub(super) fn open_palette(&mut self) {
+        self.settings_panel = None;
         self.palette = Some(PaletteState::Choosing(Palette::new(self.palette_items())));
         self.request_redraw();
     }

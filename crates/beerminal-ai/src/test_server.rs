@@ -71,4 +71,8 @@ impl SecretStore for FixedSecrets {
     fn secret(&self, _account: &str) -> Option<String> {
         self.0.clone()
     }
+
+    fn store(&self, _account: &str, _secret: &str) -> Result<(), String> {
+        Err("read-only".to_owned())
+    }
 }

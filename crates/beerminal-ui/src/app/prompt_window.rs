@@ -50,7 +50,11 @@ impl Running {
 
     /// Text that did not come from a key press (composed characters).
     pub(crate) fn text_input(&mut self, text: String) -> Result<(), UiError> {
-        if self.palette_text(&text) || self.find_text(&text) || self.paste_into_editor(&text) {
+        if self.settings_text(&text)
+            || self.palette_text(&text)
+            || self.find_text(&text)
+            || self.paste_into_editor(&text)
+        {
             return Ok(());
         }
         self.send(text.into_bytes())

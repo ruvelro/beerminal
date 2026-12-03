@@ -6,8 +6,8 @@ use std::time::Instant;
 use beerminal_core::keys::Modifiers;
 use beerminal_core::links::underline_link_at;
 use beerminal_core::ports::{
-    AiProvider, Clipboard, Notifier, RemoteHostStore, ScrollRequest, Settings, SettingsSource,
-    UrlOpener, WindowStateStore,
+    AiProvider, Clipboard, Notifier, RemoteHostStore, ScrollRequest, SecretStore, Settings,
+    SettingsSource, UrlOpener, WindowStateStore,
 };
 use beerminal_core::screen::{
     overlay_notice, overlay_panel, CellPixels, GridPoint, GridSize, ScreenSnapshot, TabBar,
@@ -22,6 +22,7 @@ use super::mouse::MouseState;
 use super::notice::Notice;
 use super::palette::PaletteState;
 use super::prompt_keys::send_to_shell;
+use super::settings_panel::SettingsPanel;
 use super::tab::{Tab, TabFactory, TabRequest};
 use super::AppEvent;
 use crate::error::UiError;
@@ -53,6 +54,9 @@ pub(crate) struct Running {
     pub(super) window_state: Box<dyn WindowStateStore>,
     /// The command palette, while it is open.
     pub(super) palette: Option<PaletteState>,
+    /// The settings panel, while it is open.
+    pub(super) settings_panel: Option<SettingsPanel>,
+    pub(super) secrets: Arc<dyn SecretStore>,
     /// A theme chosen from the palette, shown instead of the configured one.
     pub(super) theme_override: Option<Theme>,
     /// Whether the window has the keyboard focus.
@@ -96,6 +100,7 @@ impl Running {
             notifier,
             window_state,
             ai_factory,
+            secrets,
             patch_writer,
             session_factory,
             on_first_frame,
@@ -166,6 +171,8 @@ impl Running {
             notifier,
             window_state,
             palette: None,
+            settings_panel: None,
+            secrets,
             theme_override: None,
             focused,
             ai_provider,
@@ -263,6 +270,9 @@ impl Running {
         }
         if let Some(palette) = &self.palette {
             overlay_panel(&mut tab.snapshot, &palette.lines());
+        }
+        if let Some(panel) = &self.settings_panel {
+            overlay_panel(&mut tab.snapshot, &panel.lines(&self.settings.config));
         }
         if let Some(point) = link_probe {
             underline_link_at(&mut tab.snapshot, point);

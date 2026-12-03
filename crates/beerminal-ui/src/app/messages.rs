@@ -37,7 +37,7 @@ pub(crate) fn integrate_remote_question(destination: &str) -> String {
 pub(crate) const NOTHING_TO_DIAGNOSE: &str = "No hay ningún comando fallido que explicar";
 pub(crate) const NOTHING_TO_UNDO: &str = "No hay ningún cambio que deshacer";
 pub(crate) const AI_NOT_CONFIGURED: &str =
-    "La IA no está configurada: elige ai.provider en config.toml";
+    "La IA no está configurada: elige el proveedor en Ajustes (⌘,)";
 pub(crate) const NO_REMOTE_PATCHES: &str = "En un servidor no se aplican cambios de archivos";
 pub(crate) const CONFIRM_SEND: &str = "Intro: enviar (se recordará) · Esc: cancelar";
 pub(crate) const ACCEPT_COMMAND: &str = "Intro: poner el comando en la línea · Esc: cerrar";
@@ -156,8 +156,9 @@ pub(crate) fn snippet_blank_title(blank: &str, input: &str) -> String {
 }
 
 /// The window's own actions, as the palette lists them.
-pub(crate) fn palette_actions() -> [(&'static str, AppCommand); 7] {
+pub(crate) fn palette_actions() -> [(&'static str, AppCommand); 8] {
     [
+        ("Ajustes (⌘,)", AppCommand::Settings),
         ("Nueva pestaña (⌘T)", AppCommand::NewTab),
         ("Pestaña siguiente (⌃Tab)", AppCommand::NextTab),
         ("Cerrar pestaña (⌘W)", AppCommand::CloseWindow),

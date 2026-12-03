@@ -44,7 +44,7 @@ impl Running {
         self.apply_font()
     }
 
-    fn reload_settings(&mut self) -> Result<(), UiError> {
+    pub(super) fn reload_settings(&mut self) -> Result<(), UiError> {
         self.theme_override = None;
         self.settings = self.settings_source.load();
         self.ai_provider = (self.ai_factory)(&self.settings.config);

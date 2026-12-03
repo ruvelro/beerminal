@@ -339,7 +339,7 @@ despierta solo cuando hay algo que dibujar.
 | Fuga de secretos a la IA | Redacción obligatoria, vista previa del envío, consentimiento inicial, límite de tamaño |
 | Respuesta de la IA manipulada por la salida del terminal | La respuesta es dato no fiable: esquema estricto, ninguna acción sin confirmación, aviso en comandos destructivos |
 | Parche que escribe fuera del proyecto | Canonización de ruta, confinamiento al directorio actual, comprobación de hash, escritura atómica y copia de seguridad |
-| Claves de API en disco | Se guardan en el llavero de macOS; nunca en el archivo de configuración ni en logs |
+| Claves de API en disco | Se guardan en el llavero de macOS; nunca en el archivo de configuración ni en logs. Solo se escriben cuando el usuario las teclea en el panel de ajustes |
 | Historial legible por terceros | Base de datos con permisos `0600` en directorio `0700`; redacción opcional al guardar; comandos con espacio inicial no se guardan |
 | Contraseñas capturadas | El modo directo nunca registra teclas; solo se guarda lo enviado desde el modo editor |
 | Integración remota no deseada | Consentimiento por host; el script no escribe en el servidor |
@@ -479,7 +479,7 @@ Cada hito termina con algo usable y con las mediciones del apartado 2 repetidas.
 - **Proveedores (M6):** Anthropic (API de mensajes, con salida estructurada y, donde el modelo lo
   admite, reintento automático del servidor ante un rechazo de seguridad; modelo por defecto
   `claude-opus-5-5`), cualquier servicio compatible con OpenAI, y Ollama. La clave se lee del
-  llavero de macOS en cada petición; Beerminal nunca la escribe ni la guarda.
+  llavero de macOS en cada petición.
 - **Sin verificar en M6:** una llamada real a un proveedor (las pruebas usan un servidor local que
   comprueba la forma de la petición) y el panel de respuesta dibujado en la ventana.
 - **Pestañas (M7):** cada pestaña tiene su sesión, su editor, su historial en memoria, su
@@ -541,6 +541,19 @@ Cada hito termina con algo usable y con las mediciones del apartado 2 repetidas.
   temporizador del programa y solo existe mientras dura ese arrastre.
 - **Sin verificar de M1:** estos cuatro puntos tienen pruebas automáticas de su lógica, pero no
   se han probado a mano en la ventana.
+- **Ajustes:** `⌘,` abre un panel dentro de la ventana, con el mismo aspecto que la paleta, que
+  lista todos los ajustes salvo los snippets. Cada cambio se valida con las mismas reglas que
+  `config.toml`, se escribe en ese archivo y se aplica al momento. La escritura cambia solo la
+  línea afectada y se comprueba analizando el resultado: si el archivo editado no equivale
+  exactamente al anterior con ese único cambio (claves con punto fuera de su sección, cadenas de
+  varias líneas que parecen secciones), no se escribe nada y se avisa.
+- **Clave de la IA (cambia M6):** Beerminal ya no es de solo lectura con el llavero: la fila
+  «IA: clave de la API» guarda en él la clave que se teclea o pega, oculta en pantalla. Se
+  entrega a `security` por su entrada estándar, no como argumento (visible para otros procesos),
+  y después se lee para confirmar que quedó guardada. Solo se admiten caracteres ASCII visibles
+  sin comillas ni barra invertida. La clave no pasa por `config.toml`, el historial ni los logs.
+- **Sin verificar de los ajustes:** la lógica del panel, la edición del archivo y el mecanismo
+  del llavero tienen pruebas, pero el panel no se ha probado a mano en la ventana.
 - **Nombre:** el programa se presenta como «🍺 Beerminal» (título de la ventana y nombre de la
   aplicación). El ejecutable, el identificador y las carpetas siguen siendo `beerminal`.
 - **Mensajes:** los avisos de configuración mezclan español con el detalle del error en inglés.

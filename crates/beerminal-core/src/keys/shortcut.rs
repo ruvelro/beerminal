@@ -16,6 +16,8 @@ pub enum AppCommand {
     Find,
     /// Open the command palette.
     Palette,
+    /// Open the settings panel.
+    Settings,
     NextTab,
     PreviousTab,
     /// Switch to the tab with this number, counting from 1.
@@ -55,6 +57,7 @@ pub fn app_command(press: &KeyPress) -> Option<AppCommand> {
         't' => Some(AppCommand::NewTab),
         'f' => Some(AppCommand::Find),
         'p' => Some(AppCommand::Palette),
+        ',' => Some(AppCommand::Settings),
         '}' | ']' if modifiers.shift => Some(AppCommand::NextTab),
         '{' | '[' if modifiers.shift => Some(AppCommand::PreviousTab),
         digit @ '1'..='9' => Some(AppCommand::SelectTab(digit as u8 - b'0')),

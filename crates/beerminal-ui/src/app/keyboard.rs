@@ -32,6 +32,9 @@ impl Running {
         if self.tab.notice.is_some() && self.answer_notice(&press)? {
             return Ok(false);
         }
+        if self.settings_key(&press)? {
+            return Ok(false);
+        }
         if let Some(close) = self.palette_key(&press)? {
             return Ok(close);
         }
@@ -70,6 +73,7 @@ impl Running {
             AppCommand::NewTab => self.new_tab()?,
             AppCommand::Find => self.open_find(),
             AppCommand::Palette => self.open_palette(),
+            AppCommand::Settings => self.toggle_settings(),
             AppCommand::NextTab => self.cycle_tab(1)?,
             AppCommand::PreviousTab => self.cycle_tab(-1)?,
             AppCommand::SelectTab(number) => self.select_tab(usize::from(number) - 1)?,

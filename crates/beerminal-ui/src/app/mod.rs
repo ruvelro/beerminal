@@ -25,6 +25,9 @@ mod prompt_view;
 mod prompt_window;
 mod running;
 mod settings;
+mod settings_panel;
+mod settings_text;
+mod settings_window;
 mod tab;
 mod tabs;
 

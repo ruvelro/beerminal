@@ -3,12 +3,14 @@
 use std::path::PathBuf;
 use std::time::SystemTime;
 
-use beerminal_core::config::Config;
+use beerminal_core::config::{Config, ConfigValue};
 use beerminal_core::ports::{Settings, SettingsSource};
 use beerminal_core::theme::{Appearance, Theme, ThemeName, ThemeSet};
 
+use crate::config_edit::with_entry;
 use crate::config_file::load_config;
 use crate::paths::ConfigPaths;
+use crate::text_file::{read_text_file, TextFile};
 use crate::theme_file::{load_theme, theme_paths};
 
 /// Modification times of the files the current settings came from.
@@ -68,6 +70,40 @@ impl SettingsSource for FileSettings {
     fn changed(&self) -> bool {
         self.current_stamp() != self.stamp
     }
+
+    fn save(&mut self, key: &str, value: Option<&ConfigValue>) -> Result<(), String> {
+        let file = &self.paths.config_file;
+        let current = match read_text_file(file) {
+            TextFile::Content(text) => text,
+            TextFile::Missing => String::new(),
+            TextFile::Unreadable(reason) => return Err(reason),
+        };
+        let edited = with_entry(&current, key, value)?;
+        if edited == current || (current.is_empty() && edited.trim().is_empty()) {
+            return Ok(());
+        }
+        replace_file(file, &edited).map_err(|error| error.to_string())
+    }
+}
+
+/// Writes next to the file and renames over it: a reader sees the old
+/// content or the new, never half of it.
+fn replace_file(file: &std::path::Path, content: &str) -> std::io::Result<()> {
+    if let Some(directory) = file.parent() {
+        std::fs::create_dir_all(directory)?;
+    }
+    let temporary = file.with_extension("toml.tmp");
+    let written = std::fs::write(&temporary, content).and_then(|()| {
+        // Keep the permissions the user gave the file, if it exists.
+        if let Ok(metadata) = std::fs::metadata(file) {
+            std::fs::set_permissions(&temporary, metadata.permissions())?;
+        }
+        std::fs::rename(&temporary, file)
+    });
+    if written.is_err() {
+        let _ = std::fs::remove_file(&temporary);
+    }
+    written
 }
 
 #[cfg(test)]
@@ -141,6 +177,26 @@ mod tests {
         assert!(source.changed());
         assert_eq!(source.load().config.font_size, 16.0);
         assert!(!source.changed());
+    }
+
+    #[test]
+    fn saving_creates_the_file_and_changes_only_that_entry() {
+        let dir = TempDir::new("save");
+        let nested = dir.path().join("not-yet").join("there");
+        let mut source = FileSettings::new(ConfigPaths::in_dir(&nested));
+        source.load();
+        source.save("font.size", Some(&ConfigValue::Number(16.0))).unwrap();
+        assert!(source.changed());
+        source.save("ai.model", Some(&ConfigValue::Text("m".to_owned()))).unwrap();
+        assert_eq!(
+            fs::read_to_string(nested.join("config.toml")).unwrap(),
+            "[font]\nsize = 16\n\n[ai]\nmodel = \"m\"\n"
+        );
+        source.save("ai.model", None).unwrap();
+        let settings = source.load();
+        assert_eq!(settings.config.font_size, 16.0);
+        assert_eq!(settings.config.ai_model, None);
+        assert!(settings.warnings.is_empty());
     }
 
     fn path_of(dir: &TempDir) -> &Path {

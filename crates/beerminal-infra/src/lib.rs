@@ -3,6 +3,7 @@
 #![forbid(unsafe_code)]
 
 mod clipboard;
+mod config_edit;
 mod config_file;
 mod files;
 mod flatten;

@@ -17,6 +17,7 @@ puñado de funciones de productividad, con el menor consumo posible de CPU y mem
 - Explicación de errores con IA bajo demanda (Anthropic, compatible con OpenAI u Ollama), con los secretos ocultos antes de enviar.
 - Pestañas, búsqueda en la salida, paleta de comandos, snippets, corrección de erratas y avisos al terminar comandos largos.
 - Temas propios, de Alacritty o de iTerm2.
+- Panel de ajustes con `⌘,`: todo se configura sin salir de la ventana.
 
 Funciona con zsh y bash. Solo se construye y se prueba en macOS.
 

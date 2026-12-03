@@ -12,7 +12,11 @@ impl Running {
         let Some(text) = self.clipboard.read_text() else {
             return Ok(());
         };
-        if self.palette_text(&text) || self.find_text(&text) || self.paste_into_editor(&text) {
+        if self.settings_text(&text)
+            || self.palette_text(&text)
+            || self.find_text(&text)
+            || self.paste_into_editor(&text)
+        {
             return Ok(());
         }
         match paste_risk(&text).filter(|_| self.settings.config.confirm_paste) {

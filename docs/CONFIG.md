@@ -2,6 +2,27 @@
 
 Todo es opcional: sin archivos, Beerminal usa los valores por defecto.
 
+## Ajustes (⌘,)
+
+`⌘,` abre el panel de ajustes dentro de la ventana, con todas las opciones de `config.toml`
+menos los snippets. También está en la paleta (`⌘P`).
+
+| Tecla | Acción |
+|---|---|
+| ↑ / ↓ | Elegir un ajuste |
+| Intro o espacio | Cambiarlo: los de sí/no y los de lista cambian al momento; los de texto y número se escriben y se guardan con Intro |
+| Esc | Cancelar lo que se está escribiendo; si no, cerrar el panel |
+| ⌘V | Pegar en el valor que se está escribiendo |
+
+Cada cambio se guarda al momento en `config.toml` y se aplica sin reiniciar. Solo se toca la
+línea de ese ajuste: tus comentarios y el resto del archivo quedan como estaban. Dejar vacío un
+ajuste opcional (shell, modelo y dirección de la IA) lo devuelve a su valor por defecto.
+
+La fila «IA: clave de la API» guarda la clave en el llavero de macOS, nunca en `config.toml`.
+Mientras la escribes o la pegas solo se ven puntos.
+
+## Archivos
+
 | Qué | Dónde |
 |---|---|
 | Configuración | `~/.config/beerminal/config.toml` |
@@ -118,6 +139,7 @@ calcula a partir del fondo y el texto. Si existen `nombre.toml` y `nombre.itermc
 | Clic en `+` / en `×` / botón central | Pestaña nueva / cerrar esa pestaña |
 | ⌘F | Buscar en la salida: Intro anterior, ⇧Intro siguiente, Esc cerrar |
 | ⌘P | Paleta de comandos: snippets, conexiones SSH recientes, acciones y temas |
+| ⌘, | Ajustes |
 | ⌘I | Explicar con IA el último comando fallido |
 | ⌥⌘Z | Deshacer el último cambio de archivo aplicado por la IA |
 | ⇧Re Pág / ⇧Av Pág | Recorrer el historial de pantalla |
@@ -173,14 +195,15 @@ conexión es un `ssh` normal. Los comandos directos (`ssh servidor uptime`), los
 
 ## Explicar errores con IA
 
-Desactivado por defecto. Para usarlo, elige un proveedor en `[ai]` y, si necesita clave,
-guárdala tú en el llavero de macOS (Beerminal solo la lee):
+Desactivado por defecto. Para usarlo, abre los ajustes (`⌘,`), elige el proveedor en «IA:
+proveedor» y, si necesita clave, pégala en «IA: clave de la API». Ollama no usa clave.
+
+La clave se guarda en el llavero de macOS, con el servicio `beerminal` y la cuenta `anthropic`
+u `openai`. También puedes guardarla tú desde otro terminal:
 
 ```bash
 security add-generic-password -s beerminal -a anthropic -w
 ```
-
-La cuenta (`-a`) es `anthropic` u `openai`. Ollama no usa clave.
 
 Cuando un comando falla aparece `✗ código N · ⌘I: explicar con IA`. Al pulsar `⌘I`:
 

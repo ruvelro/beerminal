@@ -1,6 +1,6 @@
 //! Port for loading the user's configuration and themes.
 
-use crate::config::Config;
+use crate::config::{Config, ConfigValue};
 use crate::theme::ThemeSet;
 
 /// Everything read from the user's configuration, already validated.
@@ -18,4 +18,9 @@ pub trait SettingsSource {
 
     /// Whether the stored settings changed since the last [`SettingsSource::load`].
     fn changed(&self) -> bool;
+
+    /// Stores one setting (`None` removes it, going back to its default)
+    /// and leaves the rest of the user's configuration as it is. The
+    /// caller validates the value first; the error is a reason to show.
+    fn save(&mut self, key: &str, value: Option<&ConfigValue>) -> Result<(), String>;
 }
