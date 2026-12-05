@@ -88,19 +88,19 @@ impl AiAccounts for Ai {
             AiProviderKind::None | AiProviderKind::OpenAi | AiProviderKind::Ollama => return None,
             AiProviderKind::ChatGpt => self.chatgpt.status(),
             AiProviderKind::OpenRouter if has_key("openrouter") => {
-                "conectado: clave en el llavero · Intro: conectar de nuevo".to_owned()
+                "conectado (clave en el llavero)".to_owned()
             }
-            AiProviderKind::OpenRouter => "Intro: conectar con OpenRouter".to_owned(),
+            AiProviderKind::OpenRouter => "sin conectar".to_owned(),
             AiProviderKind::Anthropic if has_key("anthropic") => {
                 "se usa la clave del llavero".to_owned()
             }
             AiProviderKind::Anthropic if sign_in::ant::program(home).is_none() => {
-                "instala ant (brew install anthropics/tap/ant) para iniciar sesión".to_owned()
+                "falta ant: brew install anthropics/tap/ant".to_owned()
             }
             AiProviderKind::Anthropic if sign_in::ant::has_sign_in(home) => {
-                "sesión de Console (ant) · Intro: iniciarla de nuevo".to_owned()
+                "sesión de Claude Console (ant)".to_owned()
             }
-            AiProviderKind::Anthropic => "Intro: iniciar sesión en Claude Console".to_owned(),
+            AiProviderKind::Anthropic => "sin sesión en Claude Console".to_owned(),
         };
         Some(status)
     }

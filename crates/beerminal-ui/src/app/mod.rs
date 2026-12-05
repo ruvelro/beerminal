@@ -55,6 +55,8 @@ pub(crate) enum AppEvent {
     Diagnosis { tab: TabId, generation: u64, result: Result<Diagnosis, AiError> },
     /// A sign-in to (or out of) an AI provider's account ended.
     Account(Result<String, AiError>),
+    /// The Keychain answered whether it kept the API key typed in the panel.
+    KeyStored(Result<(), String>),
 }
 
 /// Opens the terminal window and blocks until it is closed.
@@ -121,6 +123,10 @@ impl ApplicationHandler<AppEvent> for App {
             }
             AppEvent::Account(result) => {
                 running.account_finished(result);
+                Ok(())
+            }
+            AppEvent::KeyStored(result) => {
+                running.key_stored_finished(result);
                 Ok(())
             }
             AppEvent::Session(tab, event) => running.session_event(tab, event).map(|close| {

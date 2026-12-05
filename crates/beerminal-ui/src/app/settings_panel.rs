@@ -243,6 +243,7 @@ impl SettingsPanel {
             (Some(Row::Setting(setting)), false) if setting.key.starts_with("theme.") => {
                 text::THEME_HINT
             }
+            (Some(Row::Account), false) if self.account.is_some() => text::ACCOUNT_HINT,
             _ => "",
         };
         PanelLine::new(hint, PanelTone::Muted)

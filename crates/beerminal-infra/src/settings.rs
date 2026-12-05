@@ -37,6 +37,19 @@ impl FileSettings {
         })
     }
 
+    /// A theme setting must name a theme that can be loaded, so that a
+    /// typo is not written to the file only to be warned about afterwards.
+    fn check_theme(&self, key: &str, value: Option<&ConfigValue>) -> Result<(), String> {
+        let Some(ConfigValue::Text(raw)) = value else { return Ok(()) };
+        if !matches!(key, "theme.name" | "theme.dark" | "theme.light") {
+            return Ok(());
+        }
+        let Some(name) = ThemeName::parse(raw) else { return Ok(()) };
+        load_theme(&self.paths.themes_dir, &name)
+            .map(|_| ())
+            .map_err(|reason| format!("el tema «{raw}» no se puede usar: {reason}"))
+    }
+
     fn current_stamp(&self) -> Stamp {
         self.watched
             .iter()
@@ -72,6 +85,7 @@ impl SettingsSource for FileSettings {
     }
 
     fn save(&mut self, key: &str, value: Option<&ConfigValue>) -> Result<(), String> {
+        self.check_theme(key, value)?;
         let file = &self.paths.config_file;
         let current = match read_text_file(file) {
             TextFile::Content(text) => text,
@@ -197,6 +211,18 @@ mod tests {
         assert_eq!(settings.config.font_size, 16.0);
         assert_eq!(settings.config.ai_model, None);
         assert!(settings.warnings.is_empty());
+    }
+
+    #[test]
+    fn a_theme_that_does_not_exist_is_not_saved() {
+        let dir = TempDir::new("save-theme");
+        let mut source = FileSettings::new(ConfigPaths::in_dir(dir.path()));
+        let ghost = ConfigValue::Text("ghost".to_owned());
+        let refused = source.save("theme.name", Some(&ghost)).unwrap_err();
+        assert!(refused.contains("ghost"));
+        assert!(!dir.path().join("config.toml").exists());
+        source.save("theme.dark", Some(&ConfigValue::Text("dracula".to_owned()))).unwrap();
+        source.save("theme.name", None).unwrap();
     }
 
     fn path_of(dir: &TempDir) -> &Path {

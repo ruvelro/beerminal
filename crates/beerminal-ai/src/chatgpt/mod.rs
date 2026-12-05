@@ -66,13 +66,13 @@ impl ChatGpt {
     pub(crate) fn status(&self) -> String {
         match self.file.load() {
             Some(record) if record.signed_in() && !record.may_use_plan() => {
-                "sesión iniciada, pero sin permiso para usar el plan · Intro: repetir".to_owned()
+                "sesión sin permiso para usar el plan".to_owned()
             }
             Some(record) if record.signed_in() => {
                 let who = record.email.as_deref().unwrap_or("tu cuenta");
-                format!("sesión iniciada: {who} · ⌫: cerrar sesión")
+                format!("sesión: {who}")
             }
-            _ => "Intro: Continue with ChatGPT".to_owned(),
+            _ => "sin sesión (Continue with ChatGPT)".to_owned(),
         }
     }
 
@@ -108,7 +108,7 @@ impl ChatGpt {
             (Some(_), None) => {}
         }
         open_in_browser(opener, &format!("{AUTHORIZE_URL}?{}", query::encode(&params)))?;
-        let callback = loopback.wait(CALLBACK_PATH, SIGN_IN_TIMEOUT)?;
+        let callback = loopback.wait(CALLBACK_PATH, &state, SIGN_IN_TIMEOUT)?;
         let callback = checked_callback(&callback, &state)?;
         let code = param(callback, "code")
             .ok_or_else(|| AiError::InvalidReply("ChatGPT no devolvió un código".to_owned()))?;
@@ -420,6 +420,6 @@ mod tests {
         let provider = ChatGptProvider::new(session.clone(), None);
         let request = AiRequest { system: String::new(), message: String::new() };
         assert!(matches!(provider.diagnose(&request), Err(AiError::NotConfigured(_))));
-        assert_eq!(session.status(), "Intro: Continue with ChatGPT");
+        assert_eq!(session.status(), "sin sesión (Continue with ChatGPT)");
     }
 }

@@ -111,8 +111,13 @@ fn the_account_row_signs_in_and_out_only_where_there_is_a_sign_in() {
     assert_eq!(panel.lines(&config).last().unwrap().text, text::NO_SIGN_IN);
     assert_eq!(named(&mut panel, NamedKey::Backspace, &config), SettingsAction::Stay);
 
-    panel.account = Some("Intro: Continue with ChatGPT".to_owned());
-    assert!(panel.lines(&config).iter().any(|line| line.text.ends_with("Continue with ChatGPT")));
+    panel.account = Some("sin sesión (Continue with ChatGPT)".to_owned());
+    assert!(panel
+        .lines(&config)
+        .iter()
+        .any(|line| line.text.ends_with("sin sesión (Continue with ChatGPT)")));
+    panel.status = None;
+    assert_eq!(panel.lines(&config).last().unwrap().text, text::ACCOUNT_HINT);
     assert_eq!(named(&mut panel, NamedKey::Enter, &config), SettingsAction::SignIn);
     assert_eq!(named(&mut panel, NamedKey::Backspace, &config), SettingsAction::SignOut);
 }

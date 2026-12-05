@@ -11,6 +11,8 @@ pub(super) const THEME_HINT: &str =
     "Incluidos: beerminal-dark, beerminal-light, dracula, solarized-dark, o uno de tu carpeta themes";
 pub(super) const SAVED: &str = "Guardado en config.toml";
 pub(super) const KEY_SAVED: &str = "Clave guardada en el llavero de macOS";
+pub(super) const SAVING_KEY: &str =
+    "Guardando la clave en el llavero… si macOS pide permiso, contesta en su ventana";
 pub(super) const KEY_NOT_NEEDED: &str =
     "Este proveedor no usa clave: elige antes anthropic, openai u openrouter";
 pub(super) const NO_SIGN_IN: &str =
@@ -19,7 +21,8 @@ pub(super) const SIGNING_IN: &str =
     "Abriendo el navegador… termina allí; Beerminal espera hasta 5 minutos";
 pub(super) const SIGNING_OUT: &str = "Cerrando la sesión…";
 pub(super) const ALREADY_SIGNING_IN: &str = "Ya hay un inicio de sesión en curso";
-pub(super) const ACCOUNT_LABEL: &str = "IA: cuenta (inicio de sesión)";
+pub(super) const ACCOUNT_LABEL: &str = "IA: cuenta";
+pub(super) const ACCOUNT_HINT: &str = "Intro: iniciar sesión en el navegador · ⌫: cerrar sesión";
 pub(super) const NO_ACCOUNT: &str = "no disponible con este proveedor";
 pub(super) const NOT_A_NUMBER: &str = "Escribe un número";
 pub(super) const EMPTY: &str = "No puede quedar vacío";

@@ -582,8 +582,19 @@ Cada hito termina con algo usable y con las mediciones del apartado 2 repetidas.
 - **Ventana tapada:** si macOS dice que la ventana no se ve (tapada o minimizada), no se pide otro
   fotograma: antes se reintentaba sin parar, con la CPU al 100 % y la memoria creciendo. Se
   vuelve a dibujar cuando se destapa o cuando algo cambia.
-- **Sin verificar de los ajustes:** la lógica del panel, la edición del archivo y el mecanismo
-  del llavero tienen pruebas, pero el panel no se ha probado a mano en la ventana.
+- **Ajustes probados en la ventana (2026-12-05):** ⌘, abre el panel; números con coma, error
+  con texto no numérico, interruptores, tema y proveedor se guardan y se aplican al momento
+  conservando los comentarios del archivo. De esa prueba salieron tres arreglos: un tema que no
+  existe ya no se escribe en `config.toml` (antes se guardaba y luego avisaba); la fila «IA:
+  cuenta» muestra solo el estado, corto, y las teclas van al pie del panel; guardar la clave en
+  el llavero se hace en un hilo aparte, porque macOS puede pedir permiso y la ventana se
+  quedaba congelada mientras tanto. También se comprobó el arrastre de una selección por
+  encima del borde (se desplaza el historial), la campana en otra pestaña y el subrayado de
+  enlaces.
+- **Página de vuelta del navegador:** solo dice «Listo» cuando la respuesta corresponde al
+  intento en curso; si el usuario cancela dice que se canceló, y una respuesta con otro `state`
+  recibe un 400 y se ignora sin terminar la espera. Como si el inicio de sesión funcionó solo se
+  sabe después, la página remite a Beerminal.
 - **Nombre:** el programa se presenta como «🍺 Beerminal» (título de la ventana y nombre de la
   aplicación). El ejecutable, el identificador y las carpetas siguen siendo `beerminal`.
 - **Mensajes:** los avisos de configuración mezclan español con el detalle del error en inglés.

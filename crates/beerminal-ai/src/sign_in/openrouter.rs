@@ -51,7 +51,7 @@ impl OpenRouterSignIn {
             ])
         );
         open_in_browser(opener, &page)?;
-        let params = loopback.wait(CALLBACK_PATH, SIGN_IN_TIMEOUT)?;
+        let params = loopback.wait(CALLBACK_PATH, &state, SIGN_IN_TIMEOUT)?;
         let code = param(checked_callback(&params, &state)?, "code")
             .ok_or_else(|| AiError::InvalidReply("OpenRouter no devolvió un código".to_owned()))?;
         let body = json!({

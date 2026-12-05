@@ -44,7 +44,7 @@ impl Running {
             SettingsAction::Stay => {}
             SettingsAction::Close => self.settings_panel = None,
             SettingsAction::Save { key, value } => self.save_setting(key, value)?,
-            SettingsAction::StoreKey(secret) => self.store_key(&secret),
+            SettingsAction::StoreKey(secret) => self.store_key(secret),
             SettingsAction::SignIn => self.start_account_change(true),
             SettingsAction::SignOut => self.start_account_change(false),
         }
@@ -89,21 +89,41 @@ impl Running {
         Ok(())
     }
 
-    /// Stores the API key of the configured provider in the Keychain.
-    fn store_key(&mut self, secret: &str) {
+    /// Stores the API key of the configured provider in the Keychain, on a
+    /// background thread: macOS may ask the user for permission first, and
+    /// the window must keep drawing meanwhile.
+    fn store_key(&mut self, secret: String) {
         let Some(account) = self.settings.config.ai_provider.key_account() else {
             return;
         };
-        let stored = self.secrets.store(account, secret);
         if let Some(panel) = &mut self.settings_panel {
-            match stored {
-                Ok(()) => {
-                    panel.key_stored = true;
-                    panel.succeeded(text::KEY_SAVED);
-                }
-                Err(reason) => panel.failed(text::save_failed(&reason)),
-            }
+            panel.working(text::SAVING_KEY);
         }
+        let secrets = std::sync::Arc::clone(&self.secrets);
+        let proxy = self.proxy.clone();
+        let spawned = std::thread::Builder::new().name("keychain".to_owned()).spawn(move || {
+            let _ = proxy.send_event(AppEvent::KeyStored(secrets.store(account, &secret)));
+        });
+        if let Err(error) = spawned {
+            self.key_stored_finished(Err(error.to_string()));
+        }
+    }
+
+    /// Shows whether the Keychain kept the key.
+    pub(super) fn key_stored_finished(&mut self, result: Result<(), String>) {
+        self.refresh_account_rows();
+        let message = match &result {
+            Ok(()) => text::KEY_SAVED.to_owned(),
+            Err(reason) => text::save_failed(reason),
+        };
+        match &mut self.settings_panel {
+            Some(panel) => match result {
+                Ok(()) => panel.succeeded(&message),
+                Err(_) => panel.failed(message),
+            },
+            None => self.tab.notice = Some(Notice::info(message)),
+        }
+        self.request_redraw();
     }
 
     /// Brings the key and account rows up to date with the stored credentials.
