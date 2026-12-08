@@ -276,7 +276,8 @@ impl Running {
     /// running), redraws when the count changes. Returns when to wake up
     /// next; `None` otherwise, so that an idle window keeps no timer.
     pub(crate) fn status_tick(&mut self, now: Instant) -> Option<Instant> {
-        if !self.footer_visible() {
+        // A count nobody can see is not kept up: it is drawn when the window shows.
+        if !self.footer_visible() || self.occluded {
             return None;
         }
         let state = self.bar_state(now);

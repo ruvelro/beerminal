@@ -129,7 +129,10 @@ impl HistoryStore for SqliteHistory {
             .map_err(error)?;
         let id = self.connection.last_insert_rowid();
         self.insertions += 1;
-        if self.insertions % TRIM_INTERVAL == 0 {
+        // On the first insertion too: the count starts again with every
+        // connection (one per tab and launch), and few of them reach the
+        // interval, so waiting for it would leave the limit unenforced.
+        if self.insertions % TRIM_INTERVAL == 1 {
             self.trim(host)?;
         }
         Ok(id)

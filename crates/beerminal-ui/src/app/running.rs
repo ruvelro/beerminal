@@ -63,10 +63,15 @@ pub(crate) struct Running {
     /// The settings panel, while it is open.
     pub(super) settings_panel: Option<SettingsPanel>,
     pub(super) secrets: Arc<dyn SecretStore>,
+    /// The credentials of the configured provider, as last looked up.
+    pub(super) credentials: Option<super::settings_window::Credentials>,
     /// A theme chosen from the palette, shown instead of the configured one.
     pub(super) theme_override: Option<Theme>,
     /// Whether the window has the keyboard focus.
     pub(super) focused: bool,
+    /// Whether macOS says nothing of the window can be seen (covered or
+    /// minimised). Nothing is drawn or timed meanwhile.
+    pub(super) occluded: bool,
     /// The provider the assistant asks, shared with the request thread.
     pub(super) ai_provider: Option<Arc<dyn AiProvider>>,
     pub(super) ai_factory: AiFactory,
@@ -187,6 +192,8 @@ impl Running {
             secrets,
             theme_override: None,
             focused,
+            occluded: false,
+            credentials: None,
             ai_provider,
             ai_factory,
             ai_accounts,
@@ -275,7 +282,20 @@ impl Running {
         self.tab.snapshot.row(point.row).iter().map(|cell| cell.ch).collect()
     }
 
+    /// The window was covered or uncovered. What changed while nobody could
+    /// see it is drawn when it shows again.
+    pub(crate) fn occlusion_changed(&mut self, occluded: bool) {
+        self.occluded = occluded;
+        if !occluded {
+            self.request_redraw();
+        }
+    }
+
     pub(crate) fn draw(&mut self) -> Result<(), UiError> {
+        if self.occluded {
+            // Building a frame nobody will see costs as much as a visible one.
+            return Ok(());
+        }
         let palette_colors = self.palette().clone();
         let link_probe = self.link_probe();
         let tab = &mut self.tab;

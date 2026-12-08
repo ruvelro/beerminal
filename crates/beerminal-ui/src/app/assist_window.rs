@@ -17,9 +17,12 @@ use crate::error::UiError;
 impl Running {
     /// A command finished: let the assistant decide whether to offer help.
     pub(super) fn command_finished(&mut self, block: &Block) -> Result<(), UiError> {
-        let output = self.tab.session.block_output(block.id);
+        // Collecting the output walks the scrollback: only for a failure
+        // that will be offered, not for every command of every tab.
+        let offered = self.tab.assistant.would_offer(block);
+        let output = offered.then(|| self.tab.session.block_output(block.id)).flatten();
         self.tab.assistant.command_finished(block, output);
-        if self.settings.config.ai_automatic && block.exit_code.is_some_and(|code| code != 0) {
+        if offered && self.settings.config.ai_automatic {
             return self.diagnose_if_offered();
         }
         Ok(())

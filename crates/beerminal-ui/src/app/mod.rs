@@ -46,6 +46,7 @@ use crate::error::UiError;
 use crate::input;
 use crate::services::Services;
 use running::Running;
+use settings_window::Credentials;
 use tab::TabId;
 
 /// What can wake the window up besides the user.
@@ -61,6 +62,8 @@ pub(crate) enum AppEvent {
     Account(Result<String, AiError>),
     /// The Keychain answered whether it kept the API key typed in the panel.
     KeyStored(Result<(), String>),
+    /// What credentials there are for a provider, looked up in the background.
+    Credentials(Credentials),
 }
 
 /// Opens the terminal window and blocks until it is closed.
@@ -155,6 +158,10 @@ impl ApplicationHandler<AppEvent> for App {
                 running.key_stored_finished(result);
                 Ok(())
             }
+            AppEvent::Credentials(credentials) => {
+                running.credentials_checked(credentials);
+                Ok(())
+            }
             AppEvent::Session(tab, event) => running.session_event(tab, event).map(|close| {
                 if close {
                     event_loop.exit();
@@ -180,9 +187,8 @@ impl ApplicationHandler<AppEvent> for App {
                 running.scale_changed(scale_factor as f32)
             }
             WindowEvent::RedrawRequested => running.draw(),
-            // What changed while it was hidden was not drawn.
-            WindowEvent::Occluded(false) => {
-                running.request_redraw();
+            WindowEvent::Occluded(occluded) => {
+                running.occlusion_changed(occluded);
                 Ok(())
             }
             WindowEvent::ModifiersChanged(modifiers) => {

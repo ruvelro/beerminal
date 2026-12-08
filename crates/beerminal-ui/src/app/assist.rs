@@ -138,12 +138,18 @@ impl Assistant {
         self.dismiss();
     }
 
+    /// Whether help would be offered for `block`: it failed in a way worth
+    /// explaining and there is someone to ask. Only then is its output needed.
+    pub(crate) fn would_offer(&self, block: &Block) -> bool {
+        let failed =
+            block.exit_code.is_some_and(|code| code != 0 && !fails_by_design(&block.command, code));
+        failed && self.provider.is_some()
+    }
+
     /// A command finished. If it failed in a way worth explaining, help is
     /// offered. `output` is what the command printed, if it is known.
     pub(crate) fn command_finished(&mut self, block: &Block, output: Option<String>) {
-        let failed =
-            block.exit_code.is_some_and(|code| code != 0 && !fails_by_design(&block.command, code));
-        if failed && self.provider.is_some() {
+        if self.would_offer(block) {
             self.state = State::Offered(Box::new(Failure { block: block.clone(), output }));
         } else {
             self.remember(&block.command);

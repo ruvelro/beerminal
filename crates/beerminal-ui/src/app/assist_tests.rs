@@ -365,3 +365,15 @@ fn the_panel_leaves_the_window_shortcuts_alone() {
     assert_eq!(fixture.assistant.key(&command_t), AssistAction::Ignored);
     assert_eq!(fixture.press(NamedKey::Enter), AssistAction::UseCommand("make clean".to_owned()));
 }
+
+#[test]
+fn help_is_wanted_only_for_failures_worth_explaining() {
+    let fixture = Fixture::new("wanted");
+    let wanted = |command, code| {
+        fixture.assistant.would_offer(&fixture.block(command, code, ShellScope::Local))
+    };
+    assert!(wanted("make", 2));
+    assert!(!wanted("make", 0));
+    assert!(!wanted("grep x notas.txt", 1), "no match is not an error");
+    assert!(!wanted("sleep 100", 130), "an interruption is not an error");
+}

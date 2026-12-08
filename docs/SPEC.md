@@ -278,7 +278,7 @@ solo apuntan hacia dentro.
 |---|---|---|
 | `beerminal-core` | Dominio: bloques, sesiones, historial, editor de línea, resaltado, motor de completado, redacción, temas, propuestas de IA y su validación. Define los puertos. Sin E/S. | Ninguna relevante (`thiserror`, `serde`) |
 | `beerminal-term` | PTY, emulación (`alacritty_terminal`), filtro de marcas de integración, scripts de shell | `alacritty_terminal` |
-| `beerminal-infra` | SQLite, sistema de archivos, índice del PATH, fuentes de completado, configuración, llavero | `rusqlite`, `toml`, `security-framework` |
+| `beerminal-infra` | SQLite, sistema de archivos, configuración, portapapeles, llavero (con `/usr/bin/security`) | `rusqlite`, `toml`, `arboard` |
 | `beerminal-ai` | Clientes HTTP de los proveedores e inicios de sesión (PKCE, ID token) | `ureq` (con rustls), `serde_json`, `ring`, `base64` |
 | `beerminal-ui` | Ventana, renderizado, entrada de teclado y ratón, menús | `winit`, `wgpu`, `glyphon` |
 | `beerminal` | Punto de entrada: construye los adaptadores y los inyecta | — |
@@ -335,7 +335,7 @@ despierta solo cuando hay algo que dibujar.
 | Riesgo | Mitigación |
 |---|---|
 | Salida de un programa que falsifica marcas de integración | Nonce de sesión en todas las marcas |
-| Secuencias de escape peligrosas | Escritura del portapapeles (OSC 52) pide confirmación; lectura desactivada; consultas que devuelven el título u otros datos al programa, desactivadas |
+| Secuencias de escape peligrosas | Portapapeles por secuencia de escape (OSC 52) desactivado, tanto escribir como leer; consultas que devuelven el título u otros datos al programa, desactivadas |
 | Pegado malicioso | Pegado delimitado; aviso si el texto pegado tiene varias líneas o caracteres de control |
 | Fuga de secretos a la IA | Redacción obligatoria, vista previa del envío, consentimiento inicial, límite de tamaño |
 | Respuesta de la IA manipulada por la salida del terminal | La respuesta es dato no fiable: esquema estricto, ninguna acción sin confirmación, aviso en comandos destructivos |
@@ -357,7 +357,7 @@ Los logs nunca contienen comandos, salida ni claves; solo eventos y errores inte
 | Configuración | `~/.config/beerminal/config.toml` |
 | Temas del usuario | `~/.config/beerminal/themes/*.toml` |
 | Snippets | `~/.config/beerminal/snippets.toml` |
-| Historial y estado | `~/Library/Application Support/beerminal/beerminal.db` |
+| Historial y estado | `~/Library/Application Support/beerminal/history.db` |
 | Claves de API | Llavero de macOS |
 
 Una configuración inválida no impide arrancar: se usa el valor por defecto de la clave afectada y
@@ -656,6 +656,28 @@ Cada hito termina con algo usable y con las mediciones del apartado 2 repetidas.
   pantalla 1x con la ventana por defecto (900 px), tapada: 31 MB después, 31–35 MB antes (ahí
   el atlas era de 1 MB, dentro del ruido). El ahorro en Retina o maximizado está calculado,
   no medido. Comprobado en una captura que las barras siguen llegando a los bordes.
+- **Hilo de la interfaz y reposo (2026-12-08):**
+  - *Salida de la PTY:* el hilo lector avisa una sola vez de que la pantalla cambió y no
+    vuelve a avisar hasta que la ventana toma nota; antes encolaba un evento por lectura. Una
+    pestaña en segundo plano con salida continua ya no despierta la ventana.
+  - *Salida del bloque:* solo se recoge (recorre el historial de pantalla) cuando el comando
+    falla de una forma que se va a ofrecer explicar, no en cada comando de cada pestaña. Con
+    `ai.automatic`, un `grep` sin coincidencias o un Ctrl-C ya no muestran «No hay ningún
+    comando fallido que explicar».
+  - *Ventana tapada:* se guarda lo que dice macOS (`Occluded`); mientras está tapada no se
+    construye el fotograma ni corre el cronómetro de la barra inferior. Al destaparse se dibuja.
+  - *Llavero:* el panel de ajustes se abre con lo último que se supo y consulta la clave y la
+    cuenta en otro hilo; antes lanzaba `security` en el hilo de la interfaz al abrir y en cada
+    cambio, y se congelaba si macOS pedía permiso.
+  - *Historial:* el recorte a `history.entries` se hace también en la primera inserción de
+    cada conexión; antes solo cada 200 inserciones de una misma pestaña y arranque, con lo que
+    casi nunca se aplicaba.
+  - *Comprobado:* con una riada de 300 000 líneas la última se dibuja y la CPU vuelve a 0,0 %.
+    Tras esa riada la huella es de 67 MB (historial de pantalla lleno), sin medida anterior con
+    la que comparar: queda por ver frente al objetivo de 10 MB por 10 000 líneas. La oclusión
+    y el panel de ajustes no se han probado a mano.
+  - *Sigue en el hilo de la interfaz:* SQLite en cada comando, la sugerencia en línea por
+    fotograma y la comprobación de rutas por pulsación.
 - **Nombre:** el programa se presenta como «🍺 Beerminal» (título de la ventana y nombre de la
   aplicación). El ejecutable, el identificador y las carpetas siguen siendo `beerminal`.
 - **Mensajes:** los avisos de configuración mezclan español con el detalle del error en inglés.
