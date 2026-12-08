@@ -5,7 +5,8 @@ use std::time::Duration;
 use beerminal_core::keys::AppCommand;
 
 pub(super) const AI_OFF: &str = "IA desactivada · configurar";
-pub(super) const RUNNING: &str = "⏵ ejecutando";
+pub(super) const AUTOMATIC_ON: &str = "auto: sí";
+pub(super) const AUTOMATIC_OFF: &str = "auto: no";
 
 /// The shortcuts shown as buttons, in order; the last ones give way
 /// first when the window is narrow. The assistant has its own piece.
@@ -34,6 +35,20 @@ pub(super) fn ai_waiting(label: &str, waited: Duration) -> String {
 
 pub(super) fn ai_answered(label: &str) -> String {
     format!("✦ {label} · respuesta lista")
+}
+
+/// A command still running, and for how long, in whole seconds so that
+/// the count does not flicker.
+pub(super) fn running(took: Duration) -> String {
+    let whole = Duration::from_secs(took.as_secs());
+    let shown =
+        if whole.as_secs() < 10 { format!("{} s", whole.as_secs()) } else { duration(whole) };
+    format!("● ejecutando {shown}")
+}
+
+/// The server a remote shell runs on.
+pub(super) fn remote(server: &str) -> String {
+    format!("SSH {server}")
 }
 
 /// The result of the last command: a mark, the exit code if it failed, and
@@ -65,20 +80,15 @@ pub(super) fn branch(name: &str) -> String {
     format!("⎇ {name}")
 }
 
-/// Where the shell is: the directory with `~` for the home, preceded by
-/// the server for a remote shell.
-pub(super) fn place(cwd: &str, home: Option<&str>, server: Option<&str>) -> String {
-    let shortened = match home.filter(|home| !home.is_empty() && *home != "/") {
+/// Where the shell is: the directory, with `~` for the home.
+pub(super) fn place(cwd: &str, home: Option<&str>) -> String {
+    match home.filter(|home| !home.is_empty() && *home != "/") {
         Some(home) if cwd == home => "~".to_owned(),
         Some(home) => cwd
             .strip_prefix(home)
             .filter(|rest| rest.starts_with('/'))
             .map_or_else(|| cwd.to_owned(), |rest| format!("~{rest}")),
         None => cwd.to_owned(),
-    };
-    match server {
-        Some(server) => format!("{server}:{shortened}"),
-        None => shortened,
     }
 }
 
@@ -101,12 +111,17 @@ mod tests {
     }
 
     #[test]
-    fn places_use_the_home_and_name_the_server() {
+    fn places_use_the_home() {
         let home = Some("/Users/ana");
-        assert_eq!(place("/Users/ana", home, None), "~");
-        assert_eq!(place("/Users/ana/src/beerminal", home, None), "~/src/beerminal");
-        assert_eq!(place("/Users/anabel", home, None), "/Users/anabel");
-        assert_eq!(place("/etc", None, None), "/etc");
-        assert_eq!(place("/home/deploy/app", Some("/home/deploy"), Some("web1")), "web1:~/app");
+        assert_eq!(place("/Users/ana", home), "~");
+        assert_eq!(place("/Users/ana/src/beerminal", home), "~/src/beerminal");
+        assert_eq!(place("/Users/anabel", home), "/Users/anabel");
+        assert_eq!(place("/etc", None), "/etc");
+    }
+
+    #[test]
+    fn a_running_command_counts_whole_seconds() {
+        assert_eq!(running(Duration::from_millis(2_900)), "● ejecutando 2 s");
+        assert_eq!(running(Duration::from_millis(75_400)), "● ejecutando 1 min 15 s");
     }
 }

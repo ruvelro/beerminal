@@ -1,5 +1,7 @@
 //! Connects the window to the prompt controller.
 
+use std::time::Instant;
+
 use beerminal_core::config::RemotePolicy;
 use beerminal_core::keys::KeyPress;
 use beerminal_core::ports::ScrollRequest;
@@ -24,7 +26,7 @@ impl Running {
             }
             ShellEvent::CommandStarted(_) => {
                 self.tab.assistant.command_started();
-                self.tab.status.command_started();
+                self.tab.status.command_started(Instant::now());
             }
             ShellEvent::CommandFinished(block) => {
                 self.tab.status.command_finished(block);

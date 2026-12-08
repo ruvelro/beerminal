@@ -606,13 +606,18 @@ Cada hito termina con algo usable y con las mediciones del apartado 2 repetidas.
   ganaba nada. Anthropic también va en streaming; su `effort` no se ha cambiado (sin medir).
 - **Barra inferior (2026-12-08):** una fila fija abajo (`status_bar.show`) con el estado de la
   IA (desactivada, lista, ofreciendo ayuda, pensando con segundos, respuesta lista), la carpeta
-  con `~` (y el servidor en SSH), la rama de git (solo en local, leída de `.git`), atajos
+  con `~`, la rama de git (solo en local, leída de `.git`), atajos
   clicables (⌘P, ⌘,, ⌘F, ⌘T) y el último comando (✓/✗, código y duración, «ejecutando»
   mientras corre). Pulsar la IA abre los ajustes si está desactivada o explica el último fallo;
   pulsar un ✗ también lo explica. Cuando falta sitio se caen primero los atajos, luego la rama y
-  la carpeta. El núcleo coloca las piezas (`StatusBar`); el único temporizador nuevo corre
-  mientras la IA piensa, una vez por segundo. Comprobada en la ventana con una demo (repo git y
-  comando fallido); los clics y el contador de espera solo están probados en tests.
+  la carpeta. El núcleo coloca las piezas (`StatusBar`). Añadidos después: un cronómetro del
+  comando en marcha («● ejecutando 12 s»), un interruptor «auto: sí/no» que guarda
+  `ai.automatic` en `config.toml` al pulsarlo, y una etiqueta «SSH servidor» con fondo de color
+  en las sesiones remotas (la carpeta ya no lleva el servidor delante). El único temporizador
+  nuevo corre mientras hay un contador en pantalla (la IA pensando o un comando en marcha) y
+  redibuja una vez por segundo. Comprobada en la ventana con una demo (repo git, comando
+  fallido, `sleep` cronometrado, interruptor); los clics, la espera de la IA y la etiqueta de
+  SSH solo están probados en tests. `⏵` y `⇄` no están en la fuente y salían como recuadros.
 - **Dependencias:** `serde_json` sube a 1.0.157 por RUSTSEC-2026-0649 y -0650 (JSON no fiable
   podía desbordar la pila).
 - **Nombre:** el programa se presenta como «🍺 Beerminal» (título de la ventana y nombre de la
