@@ -338,7 +338,9 @@ despierta solo cuando hay algo que dibujar.
   fuentes) y `cargo-audit` en el script de verificación.
 - **Tests:** unitarios en el núcleo para toda la lógica; tests de tabla para tokenizador, redactor y
   validación de parches; tests de integración con una PTY real para las marcas de shell.
-- **Verificación única:** `script/check` ejecuta `fmt`, `clippy`, tests, `deny` y `audit`.
+- **Verificación única:** `script/check` ejecuta `fmt`, `clippy`, tests, `deny` y `audit`. En GitHub
+  Actions (`.github/workflows/check.yml`) corre en macOS con cada pull request y cada cambio en
+  `main`.
 - **Idioma:** código, identificadores y comentarios en inglés; documentación de usuario en español.
 
 ## 7. Seguridad
