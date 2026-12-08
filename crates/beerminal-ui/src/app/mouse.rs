@@ -27,6 +27,8 @@ pub(crate) struct MouseState {
     pending_scroll: f32,
     /// The pointer is over the tab bar, at this column.
     bar_column: Option<u16>,
+    /// The pointer is over the status bar, at this column.
+    pub(super) footer_column: Option<u16>,
     /// The link under the pointer, as last drawn: its row and columns.
     pub(super) link: Option<(u16, Range<usize>)>,
     /// While a selection is dragged past the top or bottom edge: how many
@@ -62,13 +64,21 @@ impl Running {
         if !self.mouse.selecting {
             self.mouse.position = None;
             self.mouse.bar_column = None;
+            self.mouse.footer_column = None;
             self.refresh_link();
         }
     }
 
     fn track_pointer(&mut self, x: f64, y: f64) -> Result<(), UiError> {
-        let (mut point, side) = self.renderer.layout().cell_at(x, y, self.window_grid());
+        let window = self.window_grid();
+        let (mut point, side) = self.renderer.layout().cell_at(x, y, window);
         self.mouse.bar_column = None;
+        self.mouse.footer_column = None;
+        if self.footer_visible() && point.row + 1 >= window.rows && !self.mouse.selecting {
+            self.mouse.footer_column = Some(point.col);
+            self.mouse.position = None;
+            return Ok(());
+        }
         if self.bar_visible() {
             // A selection being dragged keeps going when it reaches the bar.
             if point.row == 0 && !self.mouse.selecting {
@@ -78,6 +88,8 @@ impl Running {
             }
             point.row = point.row.saturating_sub(1);
         }
+        // A selection dragged onto the status bar stays on the last row.
+        point.row = point.row.min(self.grid.rows.saturating_sub(1));
         let previous = self.mouse.position.replace((point, side));
         if previous == Some((point, side)) {
             return Ok(());
@@ -105,6 +117,14 @@ impl Running {
             return match button {
                 MouseButton::Left if pressed => self.click_tab_bar(column, false),
                 MouseButton::Middle if pressed => self.click_tab_bar(column, true),
+                _ => Ok(()),
+            };
+        }
+        if let Some(column) = self.mouse.footer_column {
+            return match button {
+                MouseButton::Left if state == ElementState::Pressed => {
+                    self.click_status_bar(column)
+                }
                 _ => Ok(()),
             };
         }

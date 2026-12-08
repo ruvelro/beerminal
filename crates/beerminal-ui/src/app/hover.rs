@@ -35,7 +35,9 @@ impl Running {
 
     /// A hand over a link while Command is held: a click would open it.
     fn show_pointer_shape(&mut self) {
-        let hand = self.mouse.link.is_some() && self.modifiers.command;
+        let over_button =
+            self.mouse.footer_column.is_some_and(|column| self.status_bar_clickable(column));
+        let hand = (self.mouse.link.is_some() && self.modifiers.command) || over_button;
         if hand != self.mouse.hand {
             self.mouse.hand = hand;
             let icon = if hand { CursorIcon::Pointer } else { CursorIcon::Default };

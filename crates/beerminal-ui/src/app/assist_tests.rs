@@ -146,6 +146,13 @@ fn a_failure_is_offered_previewed_and_explained() {
     assert!(request.message.contains("<exit_code>\n1\n</exit_code>"));
     assert!(fixture.panel().contains("Consultando"));
 
+    // The explanation shows while it is being written.
+    assert!(fixture.assistant.progressed(generation, "Falta cerrar".to_owned()));
+    assert!(!fixture.assistant.progressed(generation, "Falta cerrar".to_owned()), "nothing new");
+    assert!(!fixture.assistant.progressed(generation + 1, "otra".to_owned()), "another question");
+    let writing = fixture.panel();
+    assert!(writing.contains("Consultando") && writing.contains("Falta cerrar"), "{writing}");
+
     fixture.answer(generation, "command", "python3 main.py", "", "", "");
     let shown = fixture.panel();
     assert!(

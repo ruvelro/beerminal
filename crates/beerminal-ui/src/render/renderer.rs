@@ -45,7 +45,13 @@ impl TerminalRenderer {
     ) -> Result<Self, UiError> {
         let mut font_system = load_font_system(font_family);
         let fit = fit_font(&mut font_system, font_family, font_px)?;
-        let layout = Layout { cell: fit.cell, font_px: fit.font_px, padding, header_extra: 0.0 };
+        let layout = Layout {
+            cell: fit.cell,
+            font_px: fit.font_px,
+            padding,
+            header_extra: 0.0,
+            footer: false,
+        };
 
         let cache = Cache::new(&gpu.device);
         let viewport = Viewport::new(&gpu.device, &cache);
@@ -81,8 +87,9 @@ impl TerminalRenderer {
             self.font_family = font_family.to_owned();
         }
         let fit = fit_font(&mut self.font_system, font_family, font_px)?;
-        let header_extra = self.layout.header_extra;
-        self.layout = Layout { cell: fit.cell, font_px: fit.font_px, padding, header_extra };
+        let Layout { header_extra, footer, .. } = self.layout;
+        self.layout =
+            Layout { cell: fit.cell, font_px: fit.font_px, padding, header_extra, footer };
         self.rect_anchor = anchor_buffer(&mut self.font_system, &self.layout);
         self.invalidate();
         Ok(())
@@ -97,6 +104,11 @@ impl TerminalRenderer {
     /// tab bar), in pixels; 0 for a plain first row.
     pub(crate) fn set_header_extra(&mut self, extra: f32) {
         self.layout.header_extra = extra;
+    }
+
+    /// Sets whether the last row is the status bar.
+    pub(crate) fn set_footer(&mut self, footer: bool) {
+        self.layout.footer = footer;
     }
 
     pub(crate) fn layout(&self) -> &Layout {

@@ -37,6 +37,15 @@ pub(crate) fn output_text(stream: &str) -> Result<String, AiError> {
     Err(AiError::InvalidReply("la respuesta terminó sin completarse".to_owned()))
 }
 
+/// The piece of text a line of the stream adds, if it is a text delta.
+pub(crate) fn text_delta(line: &str) -> Option<String> {
+    let data = line.strip_prefix("data:")?.trim();
+    let event = serde_json::from_str::<Value>(data).ok()?;
+    (event["type"] == "response.output_text.delta")
+        .then(|| event["delta"].as_str().map(str::to_owned))
+        .flatten()
+}
+
 /// The text of a completed response, for streams that sent no deltas.
 fn completed_text(response: &Value) -> Result<String, AiError> {
     let parts = response["output"].as_array().into_iter().flatten();
@@ -82,6 +91,15 @@ mod tests {
             data: {\"type\":\"response.output_text.delta\",\"delta\":\"1}\"}\n\n\
             data: {\"type\":\"response.completed\",\"response\":{}}\n\n";
         assert_eq!(output_text(stream).unwrap(), "{\"a\":1}");
+    }
+
+    #[test]
+    fn only_text_deltas_add_text() {
+        let delta = "data: {\"type\":\"response.output_text.delta\",\"delta\":\"ho\"}";
+        assert_eq!(text_delta(delta).as_deref(), Some("ho"));
+        assert_eq!(text_delta("data: {\"type\":\"response.created\"}"), None);
+        assert_eq!(text_delta("event: response.output_text.delta"), None);
+        assert_eq!(text_delta("data: [DONE]"), None);
     }
 
     #[test]

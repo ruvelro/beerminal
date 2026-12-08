@@ -73,6 +73,9 @@ pub struct Config {
     pub restore_session: bool,
     /// Show the tab bar even with a single tab, to have its buttons at hand.
     pub tab_bar_always: bool,
+    /// Show the row at the bottom with the AI's state, shortcuts and the
+    /// last command's result.
+    pub status_bar: bool,
     /// Saved command lines, offered in the command palette.
     pub snippets: Vec<Snippet>,
 }
@@ -123,6 +126,7 @@ impl Default for Config {
             bell_sound: true,
             restore_session: true,
             tab_bar_always: true,
+            status_bar: true,
             snippets: Vec::new(),
         }
     }

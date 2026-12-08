@@ -28,6 +28,8 @@ mod settings;
 mod settings_panel;
 mod settings_text;
 mod settings_window;
+mod status;
+mod status_text;
 mod tab;
 mod tabs;
 
@@ -53,6 +55,8 @@ pub(crate) enum AppEvent {
     Session(TabId, SessionEvent),
     /// The language model answered (or failed to) question `generation` of a tab.
     Diagnosis { tab: TabId, generation: u64, result: Result<Diagnosis, AiError> },
+    /// Part of the explanation for question `generation` of a tab, as written so far.
+    DiagnosisProgress { tab: TabId, generation: u64, preview: String },
     /// A sign-in to (or out of) an AI provider's account ended.
     Account(Result<String, AiError>),
     /// The Keychain answered whether it kept the API key typed in the panel.
@@ -109,9 +113,14 @@ impl ApplicationHandler<AppEvent> for App {
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
-        // The only timer: it runs while a selection is dragged past an edge.
-        let wake =
-            self.running.as_mut().and_then(|running| running.autoscroll_tick(Instant::now()));
+        // The only timers: while a selection is dragged past an edge, and
+        // while the status bar counts the wait for the assistant.
+        let wake = self.running.as_mut().and_then(|running| {
+            let now = Instant::now();
+            let scroll = running.autoscroll_tick(now);
+            let status = running.status_tick(now);
+            scroll.into_iter().chain(status).min()
+        });
         event_loop.set_control_flow(wake.map_or(ControlFlow::Wait, ControlFlow::WaitUntil));
     }
 
@@ -120,6 +129,12 @@ impl ApplicationHandler<AppEvent> for App {
         let result = match event {
             AppEvent::Diagnosis { tab, generation, result } => {
                 running.in_tab(tab, |running| running.diagnosis_arrived(generation, result))
+            }
+            AppEvent::DiagnosisProgress { tab, generation, preview } => {
+                running.in_tab(tab, |running| {
+                    running.diagnosis_progressed(generation, preview);
+                    Ok(())
+                })
             }
             AppEvent::Account(result) => {
                 running.account_finished(result);

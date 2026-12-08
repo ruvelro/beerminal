@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use beerminal_core::block::Block;
-use beerminal_core::diagnosis::Diagnosis;
+use beerminal_core::diagnosis::{explanation_so_far, Diagnosis};
 use beerminal_core::keys::KeyPress;
 use beerminal_core::ports::{AiError, AiProvider, AiRequest};
 
@@ -39,6 +39,13 @@ impl Running {
     pub(super) fn assistant_key(&mut self, press: &KeyPress) -> Result<bool, UiError> {
         let action = self.tab.assistant.key(press, self.tab.prompt.local_files());
         self.perform(action)
+    }
+
+    /// Part of the model's explanation arrived from the background thread.
+    pub(crate) fn diagnosis_progressed(&mut self, generation: u64, preview: String) {
+        if self.tab.assistant.progressed(generation, preview) {
+            self.request_redraw();
+        }
     }
 
     /// The model's answer arrived from the background thread.
@@ -99,7 +106,15 @@ impl Running {
         let proxy = self.proxy.clone();
         let tab = self.tab.id;
         let spawned = std::thread::Builder::new().name("ai-request".to_owned()).spawn(move || {
-            let result = provider.diagnose(&request);
+            let mut shown = String::new();
+            let result = provider.diagnose_streaming(&request, &mut |written| {
+                let Some(preview) = explanation_so_far(written) else { return };
+                if preview != shown {
+                    shown.clone_from(&preview);
+                    let _ =
+                        proxy.send_event(AppEvent::DiagnosisProgress { tab, generation, preview });
+                }
+            });
             // Fails only when the window is already closing.
             let _ = proxy.send_event(AppEvent::Diagnosis { tab, generation, result });
         });

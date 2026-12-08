@@ -11,6 +11,8 @@ pub(crate) struct Layout {
     pub padding: f32,
     /// Extra height of the first row when it holds the tab bar; 0 otherwise.
     pub header_extra: f32,
+    /// The last row holds the status bar.
+    pub footer: bool,
 }
 
 impl Layout {
@@ -100,6 +102,7 @@ mod tests {
         font_px: 16.0,
         padding: 5.0,
         header_extra: 0.0,
+        footer: false,
     };
     const GRID: GridSize = GridSize { cols: 80, rows: 20 };
 

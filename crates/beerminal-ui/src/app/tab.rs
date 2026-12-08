@@ -17,6 +17,7 @@ use super::find::FindBar;
 use super::messages::UNTITLED_TAB;
 use super::notice::Notice;
 use super::prompt::PromptController;
+use super::status::TabStatus;
 use super::AppEvent;
 use crate::error::UiError;
 use crate::services::{HistoryFactory, SessionFactory, SessionRequest};
@@ -40,6 +41,8 @@ pub(crate) struct Tab {
     pub(super) cwd: Option<PathBuf>,
     /// Something happened here while another tab was being looked at.
     pub(super) attention: bool,
+    /// What the status bar tells about this tab.
+    pub(super) status: TabStatus,
 }
 
 impl Tab {
@@ -125,6 +128,7 @@ impl TabFactory {
             title: String::new(),
             cwd: request.working_directory,
             attention: false,
+            status: TabStatus::default(),
         })
     }
 }

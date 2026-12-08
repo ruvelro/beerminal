@@ -17,9 +17,19 @@ impl Running {
             ShellEvent::RemoteRequested { destination } => {
                 return self.remote_requested(destination)
             }
-            ShellEvent::PromptReady(context) => self.tab.note_context(context),
-            ShellEvent::CommandStarted(_) => self.tab.assistant.command_started(),
-            ShellEvent::CommandFinished(block) => self.command_finished(block)?,
+            ShellEvent::PromptReady(context) => {
+                self.tab.note_context(context);
+                let files = self.tab.prompt.local_files();
+                self.tab.status.prompt_ready(context, files);
+            }
+            ShellEvent::CommandStarted(_) => {
+                self.tab.assistant.command_started();
+                self.tab.status.command_started();
+            }
+            ShellEvent::CommandFinished(block) => {
+                self.tab.status.command_finished(block);
+                self.command_finished(block)?;
+            }
             _ => {}
         }
         self.tab.prompt.shell_event(event, self.settings.config.editor);

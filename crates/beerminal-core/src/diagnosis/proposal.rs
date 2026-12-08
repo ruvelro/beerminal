@@ -46,8 +46,7 @@ impl Diagnosis {
         find: &str,
         replace: &str,
     ) -> Option<Self> {
-        let explanation: String =
-            clean(explanation, false).trim().chars().take(MAX_EXPLANATION_CHARS).collect();
+        let explanation = shown_explanation(explanation);
         if explanation.is_empty() {
             return None;
         }
@@ -58,6 +57,11 @@ impl Diagnosis {
         };
         Some(Self { explanation, action })
     }
+}
+
+/// An explanation as it can be shown: no control characters, bounded.
+pub(super) fn shown_explanation(explanation: &str) -> String {
+    clean(explanation, false).trim().chars().take(MAX_EXPLANATION_CHARS).collect()
 }
 
 fn command_action(command: &str) -> Option<ProposedAction> {

@@ -43,6 +43,7 @@ pub(super) fn label(key: &str) -> &'static str {
         "paste.confirm" => "Pegado: confirmar si es arriesgado",
         "bell.sound" => "Campana: sonido",
         "tabs.always_show_bar" => "Pestañas: mostrar siempre la barra",
+        "status_bar.show" => "Barra inferior: IA, atajos y último comando",
         "session.restore" => "Sesión: reabrir las pestañas al iniciar",
         "notify.after_seconds" => "Avisos: duración mínima del comando (s)",
         "shell.program" => "Shell: programa",

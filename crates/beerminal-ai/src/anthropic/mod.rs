@@ -1,5 +1,7 @@
 //! Claude, through Anthropic's Messages API.
 
+mod stream;
+
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -7,9 +9,10 @@ use beerminal_core::diagnosis::Diagnosis;
 use beerminal_core::ports::{AiError, AiProvider, AiRequest, SecretStore};
 use serde_json::{json, Value};
 
-use crate::http::{post_json, status_error};
+use crate::http::{post_json_stream, status_error};
 use crate::reply::diagnosis_from_text;
 use crate::sign_in::ant;
+use stream::MessageStream;
 
 const DEFAULT_ENDPOINT: &str = "https://api.anthropic.com";
 const DEFAULT_MODEL: &str = "claude-opus-5-5";
@@ -73,6 +76,7 @@ impl Anthropic {
             "max_tokens": MAX_TOKENS,
             "system": request.system,
             "messages": [{"role": "user", "content": request.message}],
+            "stream": true,
             // The answer must be exactly the object the terminal can act on.
             "output_config": {
                 "effort": "medium",
@@ -96,16 +100,30 @@ impl AiProvider for Anthropic {
     }
 
     fn diagnose(&self, request: &AiRequest) -> Result<Diagnosis, AiError> {
+        self.diagnose_streaming(request, &mut |_| {})
+    }
+
+    fn diagnose_streaming(
+        &self,
+        request: &AiRequest,
+        progress: &mut dyn FnMut(&str),
+    ) -> Result<Diagnosis, AiError> {
         let mut headers = vec![self.credential()?, ("anthropic-version", API_VERSION.to_owned())];
         if self.uses_fallback() {
             headers.push(("anthropic-beta", FALLBACK_BETA.to_owned()));
         }
         let url = format!("{}/v1/messages", self.endpoint);
-        let response = post_json(&url, &headers, &self.request_body(request))?;
+        let mut stream = MessageStream::default();
+        let response =
+            post_json_stream(&url, &headers, &self.request_body(request), &mut |line| {
+                if stream.line(line) {
+                    progress(stream.text());
+                }
+            })?;
         if response.status != 200 {
-            return Err(status_error(&response));
+            return Err(status_error(&response.json()));
         }
-        diagnosis_from_text(&answer_text(&response.body)?)
+        diagnosis_from_text(&answer_text(&stream.message()?)?)
     }
 }
 
@@ -163,6 +181,18 @@ mod tests {
         }
     }
 
+    /// A stream of the Messages API that writes `text` and stops for `reason`.
+    fn stream_of(text: &str, reason: &str, details: Value) -> String {
+        let delta = json!({"type": "content_block_delta", "index": 1,
+            "delta": {"type": "text_delta", "text": text}});
+        let stop = json!({"type": "message_delta",
+            "delta": {"stop_reason": reason, "stop_details": details}});
+        format!(
+            "event: message_start\ndata: {{\"type\":\"message_start\"}}\n\n\
+                 data: {delta}\n\ndata: {stop}\n\ndata: {{\"type\":\"message_stop\"}}\n\n"
+        )
+    }
+
     fn provider(endpoint: String, model: Option<&str>, key: Option<&str>) -> Anthropic {
         Anthropic::new(
             model.map(str::to_owned),
@@ -174,17 +204,14 @@ mod tests {
 
     #[test]
     fn the_request_follows_the_messages_api_and_the_answer_is_read() {
-        let reply = json!({
-            "stop_reason": "end_turn",
-            "content": [
-                {"type": "thinking", "thinking": ""},
-                {"type": "text", "text": "{\"explanation\":\"Errata en push.\",\"action\":\"command\",\"command\":\"git push\",\"path\":\"\",\"find\":\"\",\"replace\":\"\"}"}
-            ]
-        });
-        let (endpoint, received) = serve_once(200, &reply.to_string());
-        let diagnosis =
-            provider(endpoint, None, Some("clave-de-prueba")).diagnose(&request()).unwrap();
+        let text = "{\"explanation\":\"Errata en push.\",\"action\":\"command\",\"command\":\"git push\",\"path\":\"\",\"find\":\"\",\"replace\":\"\"}";
+        let (endpoint, received) = serve_once(200, &stream_of(text, "end_turn", Value::Null));
+        let mut previews = Vec::new();
+        let diagnosis = provider(endpoint, None, Some("clave-de-prueba"))
+            .diagnose_streaming(&request(), &mut |written| previews.push(written.to_owned()))
+            .unwrap();
         assert_eq!(diagnosis.action, Some(ProposedAction::Command("git push".to_owned())));
+        assert_eq!(previews, [text]);
 
         let received = received.recv().unwrap();
         assert!(received.head.starts_with("POST /v1/messages "), "{}", received.head);
@@ -197,6 +224,7 @@ mod tests {
         assert_eq!(body["system"], "instrucciones");
         assert_eq!(body["messages"][0]["role"], "user");
         assert_eq!(body["fallbacks"], "default");
+        assert_eq!(body["stream"], true);
         assert_eq!(body["output_config"]["format"]["type"], "json_schema");
         assert_eq!(body["output_config"]["format"]["schema"]["additionalProperties"], false);
         assert!(body.get("thinking").is_none() && body.get("temperature").is_none());
@@ -204,8 +232,9 @@ mod tests {
 
     #[test]
     fn models_without_server_side_fallback_do_not_ask_for_it() {
-        let reply = json!({"stop_reason": "end_turn", "content": [{"type": "text", "text": "{\"explanation\":\"x\",\"action\":\"none\"}"}]});
-        let (endpoint, received) = serve_once(200, &reply.to_string());
+        let reply =
+            stream_of("{\"explanation\":\"x\",\"action\":\"none\"}", "end_turn", Value::Null);
+        let (endpoint, received) = serve_once(200, &reply);
         provider(endpoint, Some("claude-haiku-5-5"), Some("k")).diagnose(&request()).unwrap();
         let received = received.recv().unwrap();
         assert_eq!(received.header("anthropic-beta"), None);
@@ -216,16 +245,15 @@ mod tests {
 
     #[test]
     fn refusals_truncations_and_errors_are_reported_as_such() {
-        let refusal = json!({"stop_reason": "refusal", "stop_details": {"type": "refusal", "category": "cyber"}, "content": []});
-        let (endpoint, _received) = serve_once(200, &refusal.to_string());
+        let refusal = stream_of("", "refusal", json!({"type": "refusal", "category": "cyber"}));
+        let (endpoint, _received) = serve_once(200, &refusal);
         assert_eq!(
             provider(endpoint, None, Some("k")).diagnose(&request()),
             Err(AiError::Refused("cyber".to_owned()))
         );
 
-        let truncated =
-            json!({"stop_reason": "max_tokens", "content": [{"type": "text", "text": "{\"expl"}]});
-        let (endpoint, _received) = serve_once(200, &truncated.to_string());
+        let truncated = stream_of("{\"expl", "max_tokens", Value::Null);
+        let (endpoint, _received) = serve_once(200, &truncated);
         assert!(matches!(
             provider(endpoint, None, Some("k")).diagnose(&request()),
             Err(AiError::InvalidReply(_))

@@ -16,7 +16,7 @@ use serde_json::{json, Value};
 pub(crate) use credentials::CredentialFile;
 use credentials::Record;
 
-use crate::http::{get_json, post_form, post_json_text, status_error, Response};
+use crate::http::{get_json, post_form, post_json_stream, status_error, Response, TextResponse};
 use crate::reply::diagnosis_from_text;
 use crate::sign_in::loopback::{param, Loopback, SIGN_IN_TIMEOUT};
 use crate::sign_in::pkce::{random_token, random_uuid_urn, Pkce};
@@ -32,6 +32,8 @@ const REGISTRATION_CLIENT: &str = "dynamic_agent_client";
 const SCOPES: &str =
     "openid profile email offline_access resource.invoke chatgpt.tokens.use.direct";
 const CALLBACK_PATH: &str = "/auth/callback";
+/// How much the model reasons before answering.
+const REASONING_EFFORT: &str = "low";
 /// Renew the access token this long before it expires.
 const REFRESH_MARGIN_SECS: u64 = 60;
 /// Refresh errors after which only a new sign-in helps.
@@ -275,9 +277,17 @@ impl AiProvider for ChatGptProvider {
     }
 
     fn diagnose(&self, request: &AiRequest) -> Result<Diagnosis, AiError> {
+        self.diagnose_streaming(request, &mut |_| {})
+    }
+
+    fn diagnose_streaming(
+        &self,
+        request: &AiRequest,
+        progress: &mut dyn FnMut(&str),
+    ) -> Result<Diagnosis, AiError> {
         let token = self.session.access_token()?;
         let model = self.session.model(self.model.as_deref(), &token)?;
-        let body = json!({
+        let mut body = json!({
             "model": model,
             "instructions": request.system,
             "input": [{
@@ -288,8 +298,16 @@ impl AiProvider for ChatGptProvider {
             // Required for plan usage: nothing is kept on OpenAI's side.
             "store": false,
             "stream": true,
+            // Explaining a failed command needs little reasoning: measured
+            // on real failures, it answers sooner and just as well.
+            "reasoning": {"effort": REASONING_EFFORT},
         });
-        let response = post_json_text(&format!("{API_URL}/responses"), &bearer(&token), &body)?;
+        let mut response = self.send(&token, &body, progress)?;
+        if response.status == 400 && mentions_reasoning(&response.json()) {
+            // A model chosen in ai.model may not reason at all.
+            body.as_object_mut().map(|fields| fields.remove("reasoning"));
+            response = self.send(&token, &body, progress)?;
+        }
         if response.status != 200 {
             let response = response.json();
             return Err(match response.body["error"].is_object() {
@@ -299,6 +317,31 @@ impl AiProvider for ChatGptProvider {
         }
         diagnosis_from_text(&stream::output_text(&response.text)?)
     }
+}
+
+impl ChatGptProvider {
+    /// Sends one request, telling `progress` the text written so far.
+    fn send(
+        &self,
+        token: &str,
+        body: &Value,
+        progress: &mut dyn FnMut(&str),
+    ) -> Result<TextResponse, AiError> {
+        let mut written = String::new();
+        post_json_stream(&format!("{API_URL}/responses"), &bearer(token), body, &mut |line| {
+            if let Some(delta) = stream::text_delta(line) {
+                written.push_str(&delta);
+                progress(&written);
+            }
+        })
+    }
+}
+
+/// Whether an error answer is about the `reasoning` parameter.
+fn mentions_reasoning(response: &Response) -> bool {
+    let error = &response.body["error"];
+    error["param"].as_str().is_some_and(|param| param.starts_with("reasoning"))
+        || error["message"].as_str().is_some_and(|message| message.contains("reasoning"))
 }
 
 /// The client id after the callback: the one registered now, or the one
@@ -381,6 +424,14 @@ mod tests {
 
     use super::credentials::PLAN_SCOPE;
     use super::*;
+
+    #[test]
+    fn an_error_about_reasoning_is_recognised() {
+        let about = |body: Value| mentions_reasoning(&Response { status: 400, body });
+        assert!(about(json!({"error": {"param": "reasoning.effort", "message": "x"}})));
+        assert!(about(json!({"error": {"message": "Unsupported parameter: reasoning"}})));
+        assert!(!about(json!({"error": {"message": "Invalid model"}})));
+    }
 
     #[test]
     fn the_registered_client_is_kept() {

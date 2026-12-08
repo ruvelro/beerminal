@@ -6,6 +6,7 @@
 
 use std::collections::VecDeque;
 use std::sync::Arc;
+use std::time::Instant;
 
 use beerminal_core::block::Block;
 use beerminal_core::diagnosis::{
@@ -61,7 +62,8 @@ enum State {
     Offered(Box<Failure>),
     /// Showing what would be sent, waiting for the user's agreement.
     Confirming(AiRequest),
-    Waiting,
+    /// The question is out; the explanation shows as the model writes it.
+    Waiting(String),
     Showing(Box<Shown>),
 }
 
@@ -77,6 +79,22 @@ pub(crate) struct Assistant {
     recent: VecDeque<String>,
     /// The last change applied, kept to be able to undo it.
     applied: Option<PatchPlan>,
+    /// When the question being answered was asked.
+    asked_at: Option<Instant>,
+}
+
+/// What the assistant is doing, as the status bar tells it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum AssistPhase {
+    /// No provider is configured.
+    Off,
+    Idle,
+    /// A command failed and help is on offer.
+    Offered,
+    Confirming,
+    /// Asked at this moment; the answer has not arrived.
+    Waiting(Instant),
+    Showing,
 }
 
 impl Assistant {
@@ -90,6 +108,7 @@ impl Assistant {
             remote: false,
             recent: VecDeque::new(),
             applied: None,
+            asked_at: None,
         }
     }
 
@@ -171,12 +190,12 @@ impl Assistant {
                     AssistAction::None
                 }
             },
-            State::Waiting => {
+            State::Waiting(preview) => {
                 if answer == Some(false) {
                     // Cancelled: the answer, if it comes, belongs to nobody.
                     self.generation += 1;
                 } else {
-                    self.state = State::Waiting;
+                    self.state = State::Waiting(preview);
                 }
                 AssistAction::None
             }
@@ -198,7 +217,7 @@ impl Assistant {
         result: Result<Diagnosis, AiError>,
         files: &dyn FileSystem,
     ) -> AssistAction {
-        if generation != self.generation || !matches!(self.state, State::Waiting) {
+        if generation != self.generation || !matches!(self.state, State::Waiting(_)) {
             return AssistAction::Ignored;
         }
         self.state = State::Idle;
@@ -219,6 +238,32 @@ impl Assistant {
         };
         self.state = State::Showing(Box::new(Shown { diagnosis, plan, warning }));
         AssistAction::None
+    }
+
+    /// Part of the explanation of question `generation` has arrived.
+    /// Returns whether there is something new to draw.
+    pub(crate) fn progressed(&mut self, generation: u64, preview: String) -> bool {
+        match &mut self.state {
+            State::Waiting(shown) if generation == self.generation && *shown != preview => {
+                *shown = preview;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// What the assistant is doing, for the status bar.
+    pub(crate) fn phase(&self) -> AssistPhase {
+        match (&self.provider, &self.state) {
+            (None, _) => AssistPhase::Off,
+            (Some(_), State::Idle) => AssistPhase::Idle,
+            (Some(_), State::Offered(_)) => AssistPhase::Offered,
+            (Some(_), State::Confirming(_)) => AssistPhase::Confirming,
+            (Some(_), State::Waiting(_)) => {
+                AssistPhase::Waiting(self.asked_at.unwrap_or_else(Instant::now))
+            }
+            (Some(_), State::Showing(_)) => AssistPhase::Showing,
+        }
     }
 
     /// Reverts the last applied file change.
@@ -242,7 +287,11 @@ impl Assistant {
             State::Offered(failure) => {
                 Some(vec![muted(text::diagnosis_offer(failure.block.exit_code.unwrap_or(-1)))])
             }
-            State::Waiting => Some(vec![muted(text::waiting_for(&label))]),
+            State::Waiting(preview) => {
+                let mut lines = vec![muted(text::waiting_for(&label))];
+                lines.extend(clipped(wrap_text(preview, width), PanelTone::Normal, ""));
+                Some(lines)
+            }
             State::Confirming(request) => {
                 let mut lines = vec![muted(text::will_send_to(&label))];
                 lines.extend(clipped(wrap_text(&request.message, width), PanelTone::Normal, ""));
@@ -255,7 +304,8 @@ impl Assistant {
 
     fn ask(&mut self, request: AiRequest, consented: bool) -> AssistAction {
         self.generation += 1;
-        self.state = State::Waiting;
+        self.asked_at = Some(Instant::now());
+        self.state = State::Waiting(String::new());
         AssistAction::Ask { request, generation: self.generation, consented }
     }
 
@@ -277,7 +327,7 @@ impl Assistant {
     }
 
     fn dismiss(&mut self) {
-        if matches!(self.state, State::Waiting) {
+        if matches!(self.state, State::Waiting(_)) {
             self.generation += 1;
         }
         self.state = State::Idle;

@@ -3,6 +3,7 @@
 use std::time::{Duration, Instant};
 
 use beerminal_core::ports::ScrollRequest;
+use beerminal_core::screen::GridSize;
 
 use super::running::Running;
 
@@ -18,7 +19,13 @@ impl Running {
             return;
         }
         let first_row = u16::from(self.bar_visible());
-        let rows = self.renderer.layout().rows_outside(y, self.window_grid(), first_row);
+        // The terminal's rows end where the status bar starts.
+        let window = self.window_grid();
+        let above_footer = GridSize::new(
+            window.cols,
+            window.rows.saturating_sub(u16::from(self.footer_visible())),
+        );
+        let rows = self.renderer.layout().rows_outside(y, above_footer, first_row);
         self.mouse.autoscroll = match (rows.clamp(-MAX_LINES, MAX_LINES), self.mouse.autoscroll) {
             (0, _) => None,
             (lines, Some((_, due))) => Some((lines, due)),

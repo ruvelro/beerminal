@@ -4,8 +4,6 @@ use std::ops::Range;
 
 use super::cell::{Cell, CellFlags};
 use super::color::{Color, Rgb};
-use super::geometry::GridPoint;
-use super::snapshot::ScreenSnapshot;
 
 /// Tabs are all this wide unless the window is too narrow for that.
 const MAX_TAB_WIDTH: usize = 24;
@@ -113,38 +111,6 @@ fn tab_text(index: usize, tab: &TabLabel, width: usize) -> String {
     format!("{body}{} {CLOSE_MARK} ", " ".repeat(padding))
 }
 
-impl ScreenSnapshot {
-    /// Fills `out` with `header` as its first row followed by this snapshot,
-    /// shifting the cursor and the command blocks down by one row.
-    pub fn below_header(&self, header: &[Cell], out: &mut ScreenSnapshot) {
-        let size = self.size();
-        out.reset(super::geometry::GridSize::new(size.cols, size.rows.saturating_add(1)));
-        for (col, cell) in (0..size.cols).zip(header) {
-            out.set(GridPoint { col, row: 0 }, *cell);
-        }
-        for row in 0..size.rows {
-            for (col, cell) in (0..size.cols).zip(self.row(row)) {
-                out.set(GridPoint { col, row: row + 1 }, *cell);
-            }
-        }
-        out.modes = self.modes;
-        out.cursor = self.cursor.map(|mut cursor| {
-            cursor.point.row += 1;
-            cursor
-        });
-        out.block_spans = self
-            .block_spans
-            .iter()
-            .map(|span| {
-                let mut span = *span;
-                span.first_row += 1;
-                span.last_row += 1;
-                span
-            })
-            .collect();
-    }
-}
-
 /// The shown tab has the terminal's own colors, so it reads as part of it.
 fn active(ch: char) -> Cell {
     Cell { ch, flags: CellFlags::BOLD, ..Cell::BLANK }
@@ -161,8 +127,6 @@ fn saturate(value: usize) -> u16 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::block::{BlockSpan, BlockStatus};
-    use crate::screen::{Cursor, CursorShape, GridSize};
 
     const STYLE: TabBarStyle = TabBarStyle {
         bar: Rgb::new(40, 40, 40),
@@ -228,25 +192,5 @@ mod tests {
         assert!(text(&TabBar::draw(&[attention], 40, &STYLE)).contains("1•build"));
         let unsafe_title = TabBar::draw(&[label("a\x1b[0mb", true)], 40, &STYLE);
         assert!(text(&unsafe_title).contains("a[0mb"));
-    }
-
-    #[test]
-    fn the_terminal_is_placed_under_the_header() {
-        let mut snapshot = ScreenSnapshot::new(GridSize::new(4, 2));
-        let origin = GridPoint { col: 0, row: 0 };
-        snapshot.set(origin, Cell { ch: 'x', ..Cell::BLANK });
-        snapshot.cursor =
-            Some(Cursor { point: GridPoint { col: 1, row: 1 }, shape: CursorShape::Block });
-        snapshot.block_spans =
-            vec![BlockSpan { first_row: 0, last_row: 1, status: BlockStatus::Failed }];
-        let header = vec![Cell { ch: 'T', ..Cell::BLANK }; 4];
-        let mut frame = ScreenSnapshot::new(GridSize::new(2, 1));
-        snapshot.below_header(&header, &mut frame);
-
-        assert_eq!(frame.size(), GridSize { cols: 4, rows: 3 });
-        assert_eq!(frame.row(0)[0].ch, 'T');
-        assert_eq!(frame.row(1)[0].ch, 'x');
-        assert_eq!(frame.cursor.unwrap().point, GridPoint { col: 1, row: 2 });
-        assert_eq!((frame.block_spans[0].first_row, frame.block_spans[0].last_row), (1, 2));
     }
 }

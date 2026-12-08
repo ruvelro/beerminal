@@ -595,6 +595,26 @@ Cada hito termina con algo usable y con las mediciones del apartado 2 repetidas.
   intento en curso; si el usuario cancela dice que se canceló, y una respuesta con otro `state`
   recibe un 400 y se ignora sin terminar la espera. Como si el inicio de sesión funcionó solo se
   sabe después, la página remite a Beerminal.
+- **Velocidad de la IA (2026-12-08):** medido con consultas reales al plan de ChatGPT sobre cinco
+  fallos de verdad, alternando la versión anterior y la nueva (10 llamadas cada una). Cambios:
+  razonamiento `low` (antes el del modelo; si el modelo lo rechaza se repite la petición sin él),
+  una sola conexión HTTP reutilizada entre peticiones, y respuesta en streaming: la explicación
+  aparece en el panel mientras llega (`AiProvider::diagnose_streaming`; el JSON a medias se lee
+  con `explanation_so_far`). Resultado: el primer texto visible llega a ~1,8 s de mediana y la
+  respuesta completa pasa de ~3,5 a ~3,2 s (dentro del ruido); las respuestas son equivalentes.
+  Descartado: un modelo más rápido (`gpt-6-luna`) contesta en inglés, y `verbosity: low` no
+  ganaba nada. Anthropic también va en streaming; su `effort` no se ha cambiado (sin medir).
+- **Barra inferior (2026-12-08):** una fila fija abajo (`status_bar.show`) con el estado de la
+  IA (desactivada, lista, ofreciendo ayuda, pensando con segundos, respuesta lista), la carpeta
+  con `~` (y el servidor en SSH), la rama de git (solo en local, leída de `.git`), atajos
+  clicables (⌘P, ⌘,, ⌘F, ⌘T) y el último comando (✓/✗, código y duración, «ejecutando»
+  mientras corre). Pulsar la IA abre los ajustes si está desactivada o explica el último fallo;
+  pulsar un ✗ también lo explica. Cuando falta sitio se caen primero los atajos, luego la rama y
+  la carpeta. El núcleo coloca las piezas (`StatusBar`); el único temporizador nuevo corre
+  mientras la IA piensa, una vez por segundo. Comprobada en la ventana con una demo (repo git y
+  comando fallido); los clics y el contador de espera solo están probados en tests.
+- **Dependencias:** `serde_json` sube a 1.0.157 por RUSTSEC-2026-0649 y -0650 (JSON no fiable
+  podía desbordar la pila).
 - **Nombre:** el programa se presenta como «🍺 Beerminal» (título de la ventana y nombre de la
   aplicación). El ejecutable, el identificador y las carpetas siguen siendo `beerminal`.
 - **Mensajes:** los avisos de configuración mezclan español con el detalle del error en inglés.

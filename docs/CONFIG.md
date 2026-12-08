@@ -88,6 +88,9 @@ restore = true          # reabrir las pestañas (y sus directorios) de la últim
 [tabs]
 always_show_bar = true  # false: ocultar la barra de pestañas mientras solo haya una
 
+[status_bar]
+show = true             # barra inferior: estado de la IA, atajos, último comando, rama y carpeta
+
 [snippets]              # comandos guardados para la paleta (⌘P); {{hueco}} se pregunta al usarlo
 desplegar = "git push && ssh {{servidor}} ./deploy.sh {{rama}}"
 ```

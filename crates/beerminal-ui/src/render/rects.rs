@@ -25,6 +25,7 @@ pub(crate) fn collect_rects(
 ) {
     out.clear();
     push_header_strip(snapshot, palette, layout, out);
+    push_footer_strip(snapshot, palette, layout, out);
     for row in 0..snapshot.size().rows {
         for (col, cell) in snapshot.row(row).iter().enumerate() {
             push_cell_rects(cell, col as f32, f32::from(row), palette, layout, out);
@@ -90,6 +91,30 @@ fn push_header_strip(
     });
 }
 
+/// With a status bar, its color fills the side margins and everything
+/// below it, so it sits on the window's bottom edge.
+fn push_footer_strip(
+    snapshot: &ScreenSnapshot,
+    palette: &Palette,
+    layout: &Layout,
+    out: &mut Vec<Rect>,
+) {
+    let last_row = snapshot.size().rows.saturating_sub(1);
+    let Some(last) = snapshot.row(last_row).last().filter(|_| layout.footer) else {
+        return;
+    };
+    let columns = f32::from(snapshot.size().cols) + 1.0;
+    let top = layout.row_top(f32::from(last_row));
+    out.push(Rect {
+        x: -layout.padding,
+        y: top,
+        width: columns * layout.cell.width + 2.0 * layout.padding,
+        // Down past the window's edge: whatever is outside is not drawn.
+        height: 2.0 * layout.cell.height + 2.0 * layout.padding,
+        color: resolve_cell_colors(last, palette).background,
+    });
+}
+
 /// A bar in the left margin next to every row of a command block, red if
 /// the command failed. Drawn row by row so all pieces share one cached shape.
 fn push_block_mark(span: &BlockSpan, palette: &Palette, layout: &Layout, out: &mut Vec<Rect>) {
@@ -145,6 +170,7 @@ mod tests {
         font_px: 16.0,
         padding: 0.0,
         header_extra: 0.0,
+        footer: false,
     };
 
     fn collect(snapshot: &ScreenSnapshot) -> Vec<Rect> {

@@ -46,6 +46,7 @@ pub const SETTINGS: &[SettingInfo] = &[
     required("paste.confirm", SettingKind::Flag),
     required("bell.sound", SettingKind::Flag),
     required("tabs.always_show_bar", SettingKind::Flag),
+    required("status_bar.show", SettingKind::Flag),
     required("session.restore", SettingKind::Flag),
     required("notify.after_seconds", SettingKind::Number),
     optional("shell.program"),
@@ -120,6 +121,7 @@ impl Config {
             "notify.after_seconds" => number(f64::from(self.notify_after_seconds)),
             "session.restore" => ConfigValue::Flag(self.restore_session),
             "tabs.always_show_bar" => ConfigValue::Flag(self.tab_bar_always),
+            "status_bar.show" => ConfigValue::Flag(self.status_bar),
             _ => return None,
         })
     }

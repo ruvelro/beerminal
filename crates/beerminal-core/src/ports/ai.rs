@@ -31,4 +31,16 @@ pub trait AiProvider: Send + Sync {
     fn label(&self) -> String;
 
     fn diagnose(&self, request: &AiRequest) -> Result<Diagnosis, AiError>;
+
+    /// Like [`AiProvider::diagnose`], calling `progress` with the reply
+    /// written so far while it arrives, for providers that can stream it.
+    /// The reply is untrusted and incomplete: only for a preview.
+    fn diagnose_streaming(
+        &self,
+        request: &AiRequest,
+        progress: &mut dyn FnMut(&str),
+    ) -> Result<Diagnosis, AiError> {
+        let _ = progress;
+        self.diagnose(request)
+    }
 }

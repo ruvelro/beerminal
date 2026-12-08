@@ -1,7 +1,7 @@
 //! Opening, closing and switching tabs, and routing events to them.
 
 use beerminal_core::ports::SessionEvent;
-use beerminal_core::screen::{sanitize_title, GridSize, TabBarHit, TabLabel};
+use beerminal_core::screen::{sanitize_title, TabBarHit, TabLabel};
 use beerminal_core::shell::ShellEvent;
 
 use super::mouse::MouseState;
@@ -50,12 +50,12 @@ impl Running {
         &mut self,
         working_directory: Option<std::path::PathBuf>,
     ) -> Result<(), UiError> {
-        let window = self.window_grid();
+        let grid = self.terminal_grid();
         let palette = self.palette().clone();
         let tab = self.tab_factory.open(TabRequest {
             settings: &self.settings,
             palette: &palette,
-            grid: GridSize::new(window.cols, window.rows.saturating_sub(1)),
+            grid,
             cell: self.renderer.layout().cell,
             ai_provider: self.ai_provider.clone(),
             working_directory,

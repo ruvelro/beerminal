@@ -10,7 +10,8 @@ use beerminal_core::ports::{
     Settings, SettingsSource, UrlOpener, WindowStateStore,
 };
 use beerminal_core::screen::{
-    overlay_notice, overlay_panel, CellPixels, GridPoint, GridSize, ScreenSnapshot, TabBar,
+    overlay_notice, overlay_panel, CellPixels, GridPoint, GridSize, ScreenSnapshot, StatusBar,
+    TabBar,
 };
 use beerminal_core::theme::{paint_block_cursor, Appearance, Palette, Theme};
 use winit::dpi::LogicalSize;
@@ -23,6 +24,7 @@ use super::notice::Notice;
 use super::palette::PaletteState;
 use super::prompt_keys::send_to_shell;
 use super::settings_panel::SettingsPanel;
+use super::status::StatusHit;
 use super::tab::{Tab, TabFactory, TabRequest};
 use super::AppEvent;
 use crate::error::UiError;
@@ -43,7 +45,11 @@ pub(crate) struct Running {
     pub(super) tab_factory: TabFactory,
     /// The tab bar as last drawn, to map clicks to tabs.
     pub(super) tab_bar: Option<TabBar>,
-    /// The tab bar plus the terminal, when the bar is shown.
+    /// The status bar as last drawn, to map clicks to its buttons.
+    pub(super) status_bar: Option<StatusBar<StatusHit>>,
+    /// The seconds of waiting for the assistant the status bar last showed.
+    pub(super) status_second: Option<u64>,
+    /// The terminal between the tab bar and the status bar, when shown.
     frame: ScreenSnapshot,
     pub(super) settings: Settings,
     pub(super) settings_source: Box<dyn SettingsSource>,
@@ -139,8 +145,8 @@ impl Running {
         }
         let (width, height) = gpu.size();
         let window_grid = renderer.layout().grid_for(width, height);
-        let header_rows = u16::from(config.tab_bar_always);
-        let grid = GridSize::new(window_grid.cols, window_grid.rows.saturating_sub(header_rows));
+        renderer.set_footer(config.status_bar);
+        let grid = terminal_grid(window_grid, config.tab_bar_always, config.status_bar);
 
         let cell = renderer.layout().cell;
         let mut tab_factory = TabFactory::new(
@@ -166,6 +172,8 @@ impl Running {
             position: 0,
             tab_factory,
             tab_bar: None,
+            status_bar: None,
+            status_second: None,
             frame: ScreenSnapshot::new(grid),
             settings: loaded,
             settings_source: settings,
@@ -224,16 +232,20 @@ impl Running {
         self.renderer.layout().grid_for(width, height)
     }
 
-    /// Recomputes the grid for the current window, font and tab bar, and
+    /// The grid of each terminal: the window's minus the bars.
+    pub(super) fn terminal_grid(&self) -> GridSize {
+        terminal_grid(self.window_grid(), self.bar_visible(), self.footer_visible())
+    }
+
+    /// Recomputes the grid for the current window, font and bars, and
     /// tells every session.
     pub(super) fn fit_grid(&mut self) -> Result<(), UiError> {
         // The tab bar is drawn taller than a row of text.
         let bar = self.bar_visible();
         let cell_height = self.renderer.layout().cell.height;
         self.renderer.set_header_extra(if bar { header_extra(cell_height) } else { 0.0 });
-        let window = self.window_grid();
-        let header_rows = u16::from(bar);
-        let grid = GridSize::new(window.cols, window.rows.saturating_sub(header_rows));
+        self.renderer.set_footer(self.footer_visible());
+        let grid = self.terminal_grid();
         let cell = self.renderer.layout().cell;
         // Programs redraw when told about a resize, so only tell them about real ones.
         if grid != self.grid || cell != self.cell {
@@ -289,19 +301,18 @@ impl Running {
             (None, Some(notice)) => overlay_notice(&mut tab.snapshot, notice.text()),
             (None, None) => {}
         }
-        self.tab_bar = self.bar_visible().then(|| {
-            TabBar::draw(
-                &self.tab_labels(),
-                self.tab.snapshot.size().cols,
-                &palette_colors.tab_bar_style(),
-            )
-        });
-        let frame = match &self.tab_bar {
-            Some(bar) => {
-                self.tab.snapshot.below_header(&bar.cells, &mut self.frame);
-                &self.frame
-            }
-            None => &self.tab.snapshot,
+        let cols = self.tab.snapshot.size().cols;
+        self.tab_bar = self
+            .bar_visible()
+            .then(|| TabBar::draw(&self.tab_labels(), cols, &palette_colors.tab_bar_style()));
+        self.draw_status_bar(&palette_colors, cols);
+        let header = self.tab_bar.as_ref().map(|bar| bar.cells.as_slice());
+        let footer = self.status_bar.as_ref().map(|bar| bar.cells.as_slice());
+        let frame = if header.is_none() && footer.is_none() {
+            &self.tab.snapshot
+        } else {
+            self.tab.snapshot.framed(header, footer, &mut self.frame);
+            &self.frame
         };
         self.renderer.prepare(&self.gpu, frame, &palette_colors)?;
 
@@ -316,6 +327,12 @@ impl Running {
         }
         Ok(())
     }
+}
+
+/// The grid left for a terminal in a `window` grid with the bars shown.
+fn terminal_grid(window: GridSize, header: bool, footer: bool) -> GridSize {
+    let bars = u16::from(header) + u16::from(footer);
+    GridSize::new(window.cols, window.rows.saturating_sub(bars))
 }
 
 /// How much taller than a row of text the tab bar is, in whole pixels.
