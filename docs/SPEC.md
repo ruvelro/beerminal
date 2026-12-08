@@ -30,7 +30,7 @@ revisa antes de seguir.
 |---|---|
 | CPU en reposo | 0 % (ningún temporizador periódico) |
 | RAM, una ventana con una sesión | ≤ 60 MB |
-| RAM por sesión adicional (10 000 líneas de scroll) | ≤ 10 MB |
+| RAM del historial de pantalla, por sesión | unos 3 KB por línea a 110 columnas (≈ 15 MB con las 5 000 por defecto); ver abajo |
 | Arranque en frío hasta prompt | ≤ 150 ms |
 | Latencia tecla → píxel | ≤ 10 ms |
 | Binario | ≤ 15 MB |
@@ -62,6 +62,17 @@ Desglose del arranque (2026-12-01, primer fotograma a los 156–157 ms con la ve
 Unos 133 ms son de AppKit y winit y unos 10 ms son código propio. El objetivo de 150 ms no es
 alcanzable sin sustituir la capa de ventana; se deja como está y el objetivo pasa a ser no
 añadir trabajo propio al arranque.
+
+Historial de pantalla (2026-12-08, 111 columnas, `seq 1 N` como único programa): 33 MB sin
+salida, 37 MB con 2 000 líneas, 46 MB con 5 000 y 62 MB con 10 000; con 20 000 y 300 000 líneas
+(historial ya lleno a 10 000) se queda en 62–66 MB. El emulador guarda cada línea como una fila
+completa de celdas de 24 bytes, así que el coste es de unos 2,9 KB por línea a ese ancho y crece
+con el ancho de la ventana: a 428 columnas (3440 px) serían unos 10 KB por línea (calculado, no
+medido). El objetivo inicial de 10 MB por 10 000 líneas no es alcanzable con
+`alacritty_terminal`; por eso el valor por defecto de `scrollback.lines` baja de 10 000 a
+5 000: con el historial lleno tras 300 000 líneas la huella medida pasa de 66 a 51 MB.
+Reducirlo de verdad exigiría un historial compacto propio (líneas recortadas a su
+contenido), que queda fuera de esta versión.
 
 El pico de memoria viene de inicializar el dispositivo gráfico (wgpu/Metal), no de las fuentes.
 
@@ -124,7 +135,7 @@ comandos y detectar errores. Visualmente son discretos: una marca en el margen, 
 ### 4.1 Emulación de terminal (M0–M1)
 
 - Compatibilidad xterm-256color y color verdadero, pantalla alternativa, ratón, pegado delimitado.
-- Scroll hacia atrás (10 000 líneas por defecto), selección, copiar/pegar, redimensionado.
+- Scroll hacia atrás (5 000 líneas por defecto), selección, copiar/pegar, redimensionado.
 - Enlaces: se abren con ⌘+clic; solo esquemas `http` y `https`. Los `file` se muestran en el Finder.
 - Fuente y tamaño configurables. Sin ligaduras ni imágenes en la primera versión.
 
@@ -673,8 +684,8 @@ Cada hito termina con algo usable y con las mediciones del apartado 2 repetidas.
     cada conexión; antes solo cada 200 inserciones de una misma pestaña y arranque, con lo que
     casi nunca se aplicaba.
   - *Comprobado:* con una riada de 300 000 líneas la última se dibuja y la CPU vuelve a 0,0 %.
-    Tras esa riada la huella es de 67 MB (historial de pantalla lleno), sin medida anterior con
-    la que comparar: queda por ver frente al objetivo de 10 MB por 10 000 líneas. La oclusión
+    Tras esa riada la huella era de 67 MB con el historial de pantalla lleno: es el coste de la
+    rejilla del emulador, explicado en el apartado 2. La oclusión
     y el panel de ajustes no se han probado a mano.
   - *Sigue en el hilo de la interfaz:* SQLite en cada comando, la sugerencia en línea por
     fotograma y la comprobación de rutas por pulsación.

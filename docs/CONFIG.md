@@ -45,7 +45,8 @@ size = 13               # de 6 a 72
 padding = 6             # margen alrededor del texto, de 0 a 64
 
 [scrollback]
-lines = 10000           # hasta 100000; se aplica a las sesiones nuevas
+lines = 5000            # hasta 100000; se aplica a las sesiones nuevas. Cada línea ocupa
+                        # memoria según el ancho de la ventana (ver abajo)
 
 [theme]
 name = "beerminal-dark" # tema fijo
@@ -94,6 +95,11 @@ show = true             # barra inferior: IA (y su interruptor «auto»), SSH, c
 [snippets]              # comandos guardados para la paleta (⌘P); {{hueco}} se pregunta al usarlo
 desplegar = "git push && ssh {{servidor}} ./deploy.sh {{rama}}"
 ```
+
+El historial de pantalla es lo que más memoria gasta: cada línea guardada ocupa una fila entera
+del ancho de la ventana, tenga el texto que tenga. Con 110 columnas son unos 3 KB por línea, es
+decir, unos 15 MB por pestaña con las 5 000 líneas llenas; con una ventana el doble de ancha, el
+doble. Súbelo si quieres más historial y bájalo si abres muchas pestañas.
 
 Temas incluidos: `beerminal-dark`, `beerminal-light`, `dracula`, `solarized-dark`.
 

@@ -106,7 +106,9 @@ impl Default for Config {
             font_family: "Menlo".to_owned(),
             font_size: 13.0,
             padding: 6.0,
-            scrollback_lines: 10_000,
+            // Each line costs a full row of cells (about 3 KB at 110 columns),
+            // per tab: see SPEC section 2.
+            scrollback_lines: 5_000,
             theme: ThemeName::from_builtin(DEFAULT_DARK_THEME),
             follow_system_appearance: false,
             dark_theme: ThemeName::from_builtin(DEFAULT_DARK_THEME),
