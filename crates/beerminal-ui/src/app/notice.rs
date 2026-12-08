@@ -1,8 +1,10 @@
 //! The notice bar: a message over the last row, sometimes a question.
 
 use beerminal_core::keys::KeyPress;
+use beerminal_core::ports::SessionError;
 
 use super::keyboard::answer_key;
+use super::messages::session_failed;
 use super::running::Running;
 use crate::error::UiError;
 
@@ -37,6 +39,20 @@ impl Notice {
 }
 
 impl Running {
+    /// Tells the user that the session of this tab failed, instead of
+    /// closing the window. The same failure repeated (every frame, if it
+    /// comes from drawing) is shown once and asks for no further redraw.
+    pub(super) fn report_session_error(&mut self, error: &SessionError) {
+        let notice = Notice::info(session_failed(error));
+        if self.tab.notice.as_ref() != Some(&notice) {
+            // A pending question is not thrown away for an error message.
+            if self.tab.notice.as_ref().is_none_or(|current| current.question.is_none()) {
+                self.tab.notice = Some(notice);
+            }
+            self.request_redraw();
+        }
+    }
+
     /// Lets the visible notice react to a key. Returns `true` if the key was
     /// consumed and must not reach the program.
     pub(super) fn answer_notice(&mut self, press: &KeyPress) -> Result<bool, UiError> {

@@ -645,6 +645,17 @@ Cada hito termina con algo usable y con las mediciones del apartado 2 repetidas.
     los atajos de la ventana.
   - *Sin probar en la ventana:* todo lo anterior tiene pruebas automáticas; ninguno de los
     cinco se ha comprobado a mano.
+- **Errores por pestaña (2026-12-08):** un fallo de la sesión de una pestaña (la shell no
+  arranca al pulsar `⌘T`, o ya no admite escritura) se muestra como aviso en la última línea y
+  el resto de pestañas sigue. Antes cualquier error cerraba la ventana entera. Los fallos de la
+  ventana o del dispositivo gráfico siguen siendo fatales. Sin probar en la ventana.
+- **Franjas de las barras (2026-12-08):** la franja de la barra de pestañas y la de la barra
+  inferior se dibujan como una pieza por columna, no como un rectángulo del ancho de la ventana.
+  Cada rectángulo se rasteriza en el atlas de glifos, que es cuadrado, crece hasta que cabe el
+  más ancho y no encoge: una ventana de 3000 px lo llevaba a 4096×4096 (unos 16 MB). Medido en
+  pantalla 1x con la ventana por defecto (900 px), tapada: 31 MB después, 31–35 MB antes (ahí
+  el atlas era de 1 MB, dentro del ruido). El ahorro en Retina o maximizado está calculado,
+  no medido. Comprobado en una captura que las barras siguen llegando a los bordes.
 - **Nombre:** el programa se presenta como «🍺 Beerminal» (título de la ventana y nombre de la
   aplicación). El ejecutable, el identificador y las carpetas siguen siendo `beerminal`.
 - **Mensajes:** los avisos de configuración mezclan español con el detalle del error en inglés.

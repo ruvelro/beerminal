@@ -79,16 +79,14 @@ fn push_header_strip(
     let Some(last) = snapshot.row(0).last().filter(|_| layout.header_extra > 0.0) else {
         return;
     };
-    // The bar ends in blank cells of its own color; one more cell covers
-    // the partial column a window can have at its right edge.
-    let columns = f32::from(snapshot.size().cols) + 1.0;
-    out.push(Rect {
-        x: -layout.padding,
-        y: -layout.padding,
-        width: columns * layout.cell.width + 2.0 * layout.padding,
-        height: layout.padding + layout.row_height(0.0),
-        color: resolve_cell_colors(last, palette).background,
-    });
+    push_strip(
+        snapshot.size().cols,
+        -layout.padding,
+        layout.padding + layout.row_height(0.0),
+        resolve_cell_colors(last, palette).background,
+        layout,
+        out,
+    );
 }
 
 /// With a status bar, its color fills the side margins and everything
@@ -103,16 +101,40 @@ fn push_footer_strip(
     let Some(last) = snapshot.row(last_row).last().filter(|_| layout.footer) else {
         return;
     };
-    let columns = f32::from(snapshot.size().cols) + 1.0;
-    let top = layout.row_top(f32::from(last_row));
-    out.push(Rect {
-        x: -layout.padding,
-        y: top,
-        width: columns * layout.cell.width + 2.0 * layout.padding,
+    push_strip(
+        snapshot.size().cols,
+        layout.row_top(f32::from(last_row)),
         // Down past the window's edge: whatever is outside is not drawn.
-        height: 2.0 * layout.cell.height + 2.0 * layout.padding,
-        color: resolve_cell_colors(last, palette).background,
-    });
+        2.0 * layout.cell.height + 2.0 * layout.padding,
+        resolve_cell_colors(last, palette).background,
+        layout,
+        out,
+    );
+}
+
+/// A band across the whole window, margins included, at `y`.
+///
+/// It is laid as one piece per column rather than as a single rectangle:
+/// every rectangle is rasterized into the glyph atlas at its own size, and
+/// the atlas is a square that grows to fit its widest entry and never
+/// shrinks. One window-wide piece would make it as wide as the window
+/// (tens of megabytes on a large screen); pieces one cell wide all share
+/// one small cached shape.
+fn push_strip(columns: u16, y: f32, height: f32, color: Rgb, layout: &Layout, out: &mut Vec<Rect>) {
+    let cell = layout.cell.width;
+    if layout.padding > 0.0 {
+        out.push(Rect { x: -layout.padding, y, width: layout.padding, height, color });
+    }
+    out.extend((0..columns).map(|col| Rect {
+        x: f32::from(col) * cell,
+        y,
+        width: cell,
+        height,
+        color,
+    }));
+    // The partial column a window can have at its right edge, and the margin.
+    let x = f32::from(columns) * cell;
+    out.push(Rect { x, y, width: cell + layout.padding, height, color });
 }
 
 /// A bar in the left margin next to every row of a command block, red if
@@ -227,5 +249,24 @@ mod tests {
         assert_eq!(rects.len(), 2);
         assert_eq!(rects[0].height, 1.0);
         assert_eq!((rects[1].width, rects[1].height), (2.0, 20.0));
+    }
+
+    #[test]
+    fn bars_span_the_window_without_any_wide_rectangle() {
+        let layout = Layout { padding: 6.0, header_extra: 8.0, footer: true, ..LAYOUT };
+        let snapshot = ScreenSnapshot::new(GridSize::new(300, 4));
+        let mut rects = Vec::new();
+        collect_rects(&snapshot, &Palette::default_dark(), &layout, &mut rects);
+
+        let widest = rects.iter().map(|rect| rect.width).fold(0.0, f32::max);
+        assert!(widest <= layout.cell.width + layout.padding, "a {widest} px wide rectangle");
+        for y in [-6.0, layout.row_top(3.0)] {
+            let mut band: Vec<&Rect> = rects.iter().filter(|rect| rect.y == y).collect();
+            band.sort_by(|a, b| a.x.total_cmp(&b.x));
+            assert_eq!(band.first().map(|rect| rect.x), Some(-6.0));
+            assert!(band.windows(2).all(|pair| pair[0].x + pair[0].width >= pair[1].x), "a gap");
+            let end = band.last().map(|rect| rect.x + rect.width);
+            assert_eq!(end, Some(301.0 * 10.0 + 6.0));
+        }
     }
 }

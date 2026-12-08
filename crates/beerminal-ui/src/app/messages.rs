@@ -68,6 +68,15 @@ pub(crate) fn dangerous_command(reason: &str) -> String {
     format!("⚠ Revísalo antes de ejecutarlo: {reason}")
 }
 
+/// A tab's shell could not be started or no longer listens.
+pub(crate) fn session_failed(error: &beerminal_core::ports::SessionError) -> String {
+    use beerminal_core::ports::SessionError;
+    match error {
+        SessionError::Spawn(reason) => format!("No se pudo abrir la shell: {reason}"),
+        SessionError::Closed => "La sesión de esta pestaña ya no responde".to_owned(),
+    }
+}
+
 pub(crate) fn lines_shown(first: usize, last: usize, total: usize) -> String {
     format!("… líneas {first}–{last} de {total} · ↑↓ para ver el resto")
 }
