@@ -1,6 +1,6 @@
 //! What is sent to the model about a failed command.
 
-use crate::redaction::redact;
+use crate::redaction::{redact, redact_text};
 
 /// Output lines beyond this many (counted from the end) are not sent.
 const MAX_OUTPUT_LINES: usize = 80;
@@ -55,7 +55,9 @@ pub struct ErrorContext {
 
 impl ErrorContext {
     /// The message for the model. Secrets are masked in everything that came
-    /// from the terminal, and the output is cut to its last lines.
+    /// from the terminal, and the output is cut to its last lines. The output
+    /// is masked before it is cut, so a key whose first line falls outside
+    /// the part that is sent is still recognised.
     #[must_use]
     pub fn to_message(&self) -> String {
         let mut message = String::new();
@@ -64,16 +66,16 @@ impl ErrorContext {
         };
         field("command", &redact(&self.command));
         field("exit_code", &self.exit_code.to_string());
-        field("output", &redact(&tail(&self.output)));
+        field("output", &tail(&redact_text(&self.output)));
         field("operating_system", &self.operating_system);
         if let Some(shell) = &self.shell {
             field("shell", shell);
         }
         if let Some(cwd) = &self.cwd {
-            field("working_directory", cwd);
+            field("working_directory", &redact_text(cwd));
         }
         if let Some(branch) = &self.git_branch {
-            field("git_branch", branch);
+            field("git_branch", &redact_text(branch));
         }
         let skip = self.recent_commands.len().saturating_sub(MAX_RECENT_COMMANDS);
         let recent: Vec<String> =
@@ -154,6 +156,21 @@ mod tests {
             assert!(!message.contains(secret), "{secret} leaked:\n{message}");
         }
         assert!(message.contains("[REDACTED]"));
+    }
+
+    #[test]
+    fn output_is_masked_as_text_and_before_it_is_cut() {
+        let mut context = context();
+        let key_lines: String = (0..200).map(|line| format!("clave{line}\n")).collect();
+        context.output = format!(
+            "#12 0.4 API_TOKEN=secreto1\nit's broken\nDB_PASSWORD=secreto2\n\
+             -----BEGIN OPENSSH PRIVATE KEY-----\n{key_lines}-----END OPENSSH PRIVATE KEY-----\nfin\n"
+        );
+        let message = context.to_message();
+        for secret in ["secreto1", "secreto2", "clave199"] {
+            assert!(!message.contains(secret), "{secret} leaked:\n{message}");
+        }
+        assert!(message.contains("fin"));
     }
 
     #[test]

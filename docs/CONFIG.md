@@ -146,7 +146,7 @@ calcula a partir del fondo y el texto. Si existen `nombre.toml` y `nombre.itermc
 | ⌘I | Explicar con IA el último comando fallido |
 | ⌥⌘Z | Deshacer el último cambio de archivo aplicado por la IA |
 | ⇧Re Pág / ⇧Av Pág | Recorrer el historial de pantalla |
-| ⌘+clic | Abrir un enlace `http`, `https` o `file`. El enlace se subraya al pasar el ratón por encima y, con ⌘ pulsada, el puntero cambia a una mano |
+| ⌘+clic | Abrir un enlace `http` o `https` en el navegador. Un enlace `file` solo se muestra en el Finder, nunca se abre (abrir un script lo ejecutaría). El enlace se subraya al pasar el ratón por encima y, con ⌘ pulsada, el puntero cambia a una mano |
 | Doble / triple clic | Seleccionar palabra / línea |
 | ⇧+arrastrar | Seleccionar texto aunque el programa capture el ratón |
 | Arrastrar más allá del borde | La selección sigue y el historial de pantalla se desplaza, más rápido cuanto más lejos |
@@ -238,9 +238,14 @@ Cuando un comando falla aparece `✗ código N · ⌘I: explicar con IA`. Al pul
 
 - La primera vez con cada proveedor ves exactamente lo que se va a enviar y decides (Intro o Esc).
 - La respuesta explica el fallo y puede proponer **un comando**, que Intro coloca en la línea sin
-  ejecutarlo, o **un cambio en un archivo** del proyecto, que Intro aplica y `⌥⌘Z` deshace.
+  ejecutarlo, o **un cambio en un archivo** del proyecto, que `⌘Intro` aplica y `⌥⌘Z` deshace.
+  Intro a secas nunca escribe en disco.
+- Lo que se va a enviar y el cambio propuesto se leen enteros con `↑`/`↓` y Re Pág/Av Pág. Los
+  atajos de la ventana (`⌘T`, `⌘W`, `⌘,`…) siguen funcionando con el panel abierto.
 - Los secretos se ocultan antes de enviar nada, y los cambios de archivo nunca salen del
   directorio en el que falló el comando.
+- Si el comando propuesto tiene varias líneas y la shell no admite pegado delimitado (bash 3.2),
+  no se coloca: se copia al portapapeles, porque colocarlo ejecutaría sus primeras líneas.
 
 ## Pestañas, erratas y avisos
 

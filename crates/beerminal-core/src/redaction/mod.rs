@@ -1,7 +1,11 @@
 //! Removal of secrets from command lines before they are stored or sent anywhere.
 
+mod keys;
 mod names;
+mod text;
 mod tokens;
+
+pub use text::redact_text;
 
 use crate::highlight::shell_words;
 
@@ -22,21 +26,43 @@ const SECRET_FLAGS: &[&str] = &[
     "--client-secret",
 ];
 
+/// Programs whose `-p` takes a password as its next argument.
+const PASSWORD_FLAG_PROGRAMS: &[&str] = &["sshpass"];
+/// Programs whose `login` subcommand takes a password after `-p`.
+const CONTAINER_TOOLS: &[&str] = &["docker", "podman"];
+/// Programs that take the password glued to `-p` (`-phunter2`).
+const ATTACHED_PASSWORD_PROGRAMS: &[&str] = &["mysql", "mariadb", "mysqldump", "mysqladmin"];
+
 /// Returns `command` with anything that looks like a secret replaced by a mask.
 ///
 /// This is a best-effort safety net based on common shapes; it cannot
 /// recognise every secret.
 #[must_use]
 pub fn redact(command: &str) -> String {
-    let command = redact_private_keys(command);
+    let command = keys::redact_private_keys(command);
     let mut output = String::with_capacity(command.len());
     let mut copied = 0;
     let mut previous = String::new();
 
-    for range in shell_words(&command) {
+    let words = shell_words(&command);
+    let programs: Vec<String> =
+        words.iter().map(|range| unquoted(&command[range.clone()]).to_lowercase()).collect();
+    let runs = |names: &[&str]| programs.iter().any(|word| names.contains(&word.as_str()));
+    let password_flag = runs(PASSWORD_FLAG_PROGRAMS) || (runs(CONTAINER_TOOLS) && runs(&["login"]));
+    let attached_password = runs(ATTACHED_PASSWORD_PROGRAMS);
+
+    for range in words {
         let word = &command[range.clone()];
         let replacement =
-            if follows_secret_introducer(&previous) { MASK.to_owned() } else { redact_word(word) };
+            if follows_secret_introducer(&previous) || (password_flag && previous == "-p") {
+                MASK.to_owned()
+            } else if matches!(previous.as_str(), "-u" | "--user") {
+                mask_after_colon(word)
+            } else if attached_password && word.len() > 2 && word.starts_with("-p") {
+                format!("-p{MASK}")
+            } else {
+                redact_word(word)
+            };
         output.push_str(&command[copied..range.start]);
         output.push_str(&replacement);
         copied = range.end;
@@ -53,52 +79,26 @@ fn follows_secret_introducer(previous: &str) -> bool {
 
 fn redact_word(word: &str) -> String {
     if let Some((name, _)) = word.split_once('=') {
-        if names::is_sensitive(name) {
+        // Only a plain name: in `'https://x?api_key=a&n=1'` the value ends earlier.
+        let plain = name.chars().all(|ch| ch.is_alphanumeric() || matches!(ch, '_' | '-' | '.'));
+        if plain && names::is_sensitive(name) {
             return format!("{name}={MASK}");
         }
     }
-    tokens::mask_known_tokens(&mask_url_password(word), MASK)
+    text::redact_line(word)
 }
 
-/// `scheme://user:password@host` → `scheme://user:[REDACTED]@host`.
-fn mask_url_password(word: &str) -> String {
-    let Some(scheme_end) = word.find("://") else {
-        return word.to_owned();
-    };
-    let authority_start = scheme_end + 3;
-    let rest = &word[authority_start..];
-    let authority = &rest[..rest.find('/').unwrap_or(rest.len())];
-    let Some(at) = authority.rfind('@') else {
-        return word.to_owned();
-    };
-    let Some(colon) = authority[..at].find(':') else {
-        return word.to_owned();
-    };
-    let password = authority_start + colon + 1..authority_start + at;
-    format!("{}{MASK}{}", &word[..password.start], &word[password.end..])
-}
-
-/// Replaces PEM private key blocks, which may span several lines.
-fn redact_private_keys(command: &str) -> String {
-    const BEGIN: &str = "-----BEGIN";
-    const END_MARK: &str = "PRIVATE KEY-----";
-    let mut output = String::new();
-    let mut rest = command;
-    while let Some(start) = rest.find(BEGIN) {
-        let Some(header_end) = rest[start..].find(END_MARK).map(|i| start + i + END_MARK.len())
-        else {
-            break;
-        };
-        // The block ends at the matching "-----END ... PRIVATE KEY-----", or runs to the end.
-        let end = rest[header_end..]
-            .find(END_MARK)
-            .map_or(rest.len(), |i| header_end + i + END_MARK.len());
-        output.push_str(&rest[..start]);
-        output.push_str(MASK);
-        rest = &rest[end..];
+/// `user:password` → `user:[REDACTED]`, as given to `curl -u`.
+fn mask_after_colon(word: &str) -> String {
+    match word.split_once(':') {
+        Some((user, password)) if !password.trim_matches(['"', '\'']).is_empty() => {
+            let quote = password.chars().next_back().filter(|ch| matches!(ch, '"' | '\''));
+            let mut masked = format!("{user}:{MASK}");
+            masked.extend(quote);
+            masked
+        }
+        _ => redact_word(word),
     }
-    output.push_str(rest);
-    output
 }
 
 fn unquoted(word: &str) -> &str {
@@ -128,8 +128,7 @@ mod tests {
         assert_eq!(redact("mysql --password \"my pass\" db"), "mysql --password [REDACTED] db");
         assert_eq!(
             redact("curl -H 'Authorization: Bearer abc.def' x"),
-            "curl -H 'Authorization: Bearer abc.def' x",
-            "a header inside one quoted word is handled by token shapes, not by position"
+            "curl -H 'Authorization: [REDACTED]' x"
         );
         assert_eq!(
             redact("curl -H Authorization: Bearer abcdef x"),
@@ -153,12 +152,38 @@ mod tests {
         assert_eq!(redact(&format!("echo {token} | pbcopy")), "echo [REDACTED] | pbcopy");
         assert_eq!(
             redact(&format!("curl -H 'Authorization: token {token}' x")),
-            "curl -H 'Authorization: token [REDACTED]' x"
+            "curl -H 'Authorization: [REDACTED]' x"
         );
         assert_eq!(
             redact("aws configure set key AKIAIOSFODNN7EXAMPLE"),
             "aws configure set key [REDACTED]"
         );
+    }
+
+    #[test]
+    fn passwords_given_to_common_tools_are_masked() {
+        for (command, expected) in [
+            ("curl -u ana:hunter2 https://x", "curl -u ana:[REDACTED] https://x"),
+            ("curl --user 'ana:hunter 2' x", "curl --user 'ana:[REDACTED]' x"),
+            ("curl -u ana https://x", "curl -u ana https://x"),
+            ("mysql -uroot -phunter2 db", "mysql -uroot -p[REDACTED] db"),
+            ("sshpass -p hunter2 ssh host", "sshpass -p [REDACTED] ssh host"),
+            ("docker login -u ana -p hunter2", "docker login -u ana -p [REDACTED]"),
+            ("docker run -p 8080:80 nginx", "docker run -p 8080:80 nginx"),
+            ("ssh -p 2222 host", "ssh -p 2222 host"),
+            ("PGPASSWORD=x psql", "PGPASSWORD=[REDACTED] psql"),
+            (
+                "kubectl create secret generic s --from-literal=password=x",
+                "kubectl create secret generic s --from-literal=password=[REDACTED]",
+            ),
+            (
+                "curl 'https://api/x?api_key=SECRET&n=1'",
+                "curl 'https://api/x?api_key=[REDACTED]&n=1'",
+            ),
+            ("curl -d '{\"password\":\"x\"}' h", "curl -d '{\"password\":\"[REDACTED]\"}' h"),
+        ] {
+            assert_eq!(redact(command), expected);
+        }
     }
 
     #[test]

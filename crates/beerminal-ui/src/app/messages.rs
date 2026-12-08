@@ -39,10 +39,14 @@ pub(crate) const NOTHING_TO_UNDO: &str = "No hay ningún cambio que deshacer";
 pub(crate) const AI_NOT_CONFIGURED: &str =
     "La IA no está configurada: elige el proveedor en Ajustes (⌘,)";
 pub(crate) const NO_REMOTE_PATCHES: &str = "En un servidor no se aplican cambios de archivos";
-pub(crate) const CONFIRM_SEND: &str = "Intro: enviar (se recordará) · Esc: cancelar";
+pub(crate) const CONFIRM_SEND: &str = "Intro: enviar (se recordará) · ↑↓: ver todo · Esc: cancelar";
 pub(crate) const ACCEPT_COMMAND: &str = "Intro: poner el comando en la línea · Esc: cerrar";
-pub(crate) const ACCEPT_PATCH: &str = "Intro: aplicar el cambio · Esc: cerrar";
+pub(crate) const ACCEPT_PATCH: &str = "⌘Intro: aplicar el cambio · ↑↓: ver todo · Esc: cerrar";
 pub(crate) const CLOSE_ANSWER: &str = "Esc: cerrar";
+pub(crate) const COMMAND_COPIED: &str =
+    "El comando tiene varias líneas y aquí se ejecutaría al colocarlo: copiado al portapapeles";
+pub(crate) const COMMAND_NOT_PLACED: &str =
+    "El comando tiene varias líneas y aquí se ejecutaría al colocarlo: no se ha colocado";
 
 pub(crate) fn diagnosis_offer(exit_code: i32) -> String {
     format!("✗ código {exit_code} · ⌘I: explicar con IA")
@@ -64,8 +68,8 @@ pub(crate) fn dangerous_command(reason: &str) -> String {
     format!("⚠ Revísalo antes de ejecutarlo: {reason}")
 }
 
-pub(crate) fn lines_omitted(count: usize) -> String {
-    format!("… ({count} líneas más)")
+pub(crate) fn lines_shown(first: usize, last: usize, total: usize) -> String {
+    format!("… líneas {first}–{last} de {total} · ↑↓ para ver el resto")
 }
 
 pub(crate) fn diagnosis_failed(error: &beerminal_core::ports::AiError) -> String {

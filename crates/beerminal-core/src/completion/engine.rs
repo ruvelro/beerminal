@@ -4,7 +4,7 @@ use std::ops::Range;
 
 use super::candidate::Candidate;
 use super::environment::Environment;
-use super::escape::escape;
+use super::escape::{escape, Leading};
 use super::matching::{common_prefix, select};
 use super::request::{Request, WordPosition};
 use super::signatures::{spec_for, ArgKind, Spec};
@@ -21,6 +21,8 @@ pub struct Completion {
     /// Candidates, best first. Never empty.
     pub candidates: Vec<Candidate>,
     quote: Option<char>,
+    /// Whether the typed word starts with a `~` or `$` meant to expand.
+    leading: Leading,
     word: String,
     /// Every candidate starts with the typed word exactly.
     exact_prefix: bool,
@@ -36,10 +38,12 @@ pub fn complete(line: &str, cursor: usize, env: &Environment<'_>) -> Option<Comp
         .flat_map(|source| source.candidates(&request.word, env))
         .collect();
     let (candidates, exact_prefix) = select(gathered, &request.word);
+    let leading = Leading::of_typed(line.get(request.range.clone()).unwrap_or_default());
     (!candidates.is_empty()).then_some(Completion {
         range: request.range,
         candidates,
         quote: request.quote,
+        leading,
         word: request.word,
         exact_prefix,
     })
@@ -57,7 +61,7 @@ impl Completion {
     /// the word is closed: its quote, and a space unless more is expected.
     #[must_use]
     pub fn replacement(&self, candidate: &Candidate, finished: bool) -> String {
-        let mut text = escape(&candidate.text, self.quote);
+        let mut text = escape(&candidate.text, self.quote, self.leading);
         if finished && !candidate.continues() {
             text.extend(self.quote);
             text.push(' ');
@@ -70,7 +74,8 @@ impl Completion {
     #[must_use]
     pub fn shared_replacement(&self) -> Option<String> {
         let shared = common_prefix(&self.candidates);
-        (self.exact_prefix && shared.len() > self.word.len()).then(|| escape(shared, self.quote))
+        (self.exact_prefix && shared.len() > self.word.len())
+            .then(|| escape(shared, self.quote, self.leading))
     }
 }
 
@@ -190,6 +195,28 @@ mod tests {
             variables: &variables,
         };
         complete(line, line.len(), &env)
+    }
+
+    #[test]
+    fn names_that_look_like_expansions_are_inserted_as_names() {
+        let files = FakeFiles::with(&[("/work/~/x", ""), ("/work/$HOME", "")]);
+        let (commands, variables) = (HashSet::new(), Vec::new());
+        let env = Environment {
+            cwd: Some("/work"),
+            home: Some(Path::new("/home/ana")),
+            files: &files,
+            commands: &commands,
+            variables: &variables,
+        };
+        let line = "rm -rf ";
+        let completion = complete(line, line.len(), &env).unwrap();
+        let mut inserted: Vec<String> = completion
+            .candidates
+            .iter()
+            .map(|candidate| completion.replacement(candidate, true))
+            .collect();
+        inserted.sort();
+        assert_eq!(inserted, [r"\$HOME ", r"\~/"]);
     }
 
     #[test]

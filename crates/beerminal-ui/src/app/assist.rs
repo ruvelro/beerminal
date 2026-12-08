@@ -4,6 +4,7 @@
 //! accepting it does. Talking to the model happens elsewhere (it blocks);
 //! this type only says when to ask and receives the answer.
 
+use std::cell::Cell;
 use std::collections::VecDeque;
 use std::sync::Arc;
 use std::time::Instant;
@@ -18,13 +19,13 @@ use beerminal_core::ports::{AiError, AiProvider, AiRequest, FileSystem, PatchWri
 use beerminal_core::screen::{wrap_text, PanelLine, PanelTone};
 use beerminal_core::shell::ShellScope;
 
-use super::assist_view::{clipped, shown_lines};
-use super::keyboard::answer_key;
+use super::assist_view::{panel_key, shown_lines, window, PanelKey};
 use super::messages as text;
 
 const RECENT_COMMANDS: usize = 8;
-/// Lines of a preview or of each side of a file change shown at most.
-pub(super) const MAX_SHOWN_LINES: usize = 10;
+/// Lines of a preview, a command or a file change shown at a time; the rest
+/// is reached by scrolling.
+pub(super) const MAX_SHOWN_LINES: usize = 12;
 
 /// What the window must do after the assistant handled something.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -56,6 +57,13 @@ pub(super) struct Shown {
     pub(super) warning: Option<&'static str>,
 }
 
+impl Shown {
+    /// Whether accepting this answer writes to a file.
+    fn changes_a_file(&self) -> bool {
+        matches!(self.plan, Some(Ok(_)))
+    }
+}
+
 enum State {
     Idle,
     /// A command failed; help is on offer.
@@ -81,6 +89,9 @@ pub(crate) struct Assistant {
     applied: Option<PatchPlan>,
     /// When the question being answered was asked.
     asked_at: Option<Instant>,
+    /// How far down the panel's text has been scrolled. Drawing corrects it
+    /// to what there is to show.
+    scroll: Cell<usize>,
 }
 
 /// What the assistant is doing, as the status bar tells it.
@@ -109,6 +120,7 @@ impl Assistant {
             recent: VecDeque::new(),
             applied: None,
             asked_at: None,
+            scroll: Cell::new(0),
         }
     }
 
@@ -167,46 +179,48 @@ impl Assistant {
         if consented {
             self.ask(request, false)
         } else {
+            self.scroll.set(0);
             self.state = State::Confirming(request);
             AssistAction::None
         }
     }
 
     /// Lets the assistant handle a key while it has something on screen.
-    pub(crate) fn key(&mut self, press: &KeyPress, files: &dyn FileSystem) -> AssistAction {
-        let answer = answer_key(press);
-        match std::mem::replace(&mut self.state, State::Idle) {
-            State::Idle => AssistAction::Ignored,
+    ///
+    /// The panel takes the plain keys, so that typing does not reach the
+    /// shell behind it, but leaves the window's shortcuts alone. Enter never
+    /// writes to a file: a typed-ahead Enter that lands on an answer must
+    /// not apply a change nobody read. That takes ⌘Enter.
+    pub(crate) fn key(&mut self, press: &KeyPress) -> AssistAction {
+        if matches!(self.state, State::Idle | State::Offered(_)) {
             // An offer does not capture the keyboard: typing goes on as usual.
-            offered @ State::Offered(_) => {
-                self.state = offered;
-                AssistAction::Ignored
+            return AssistAction::Ignored;
+        }
+        let Some(key) = panel_key(press) else {
+            return AssistAction::Ignored;
+        };
+        if let PanelKey::Scroll(lines) = key {
+            self.scroll.set(self.scroll.get().saturating_add_signed(lines));
+            return AssistAction::None;
+        }
+        match (std::mem::replace(&mut self.state, State::Idle), key) {
+            (State::Confirming(request), PanelKey::Accept | PanelKey::Apply) => {
+                self.ask(request, true)
             }
-            State::Confirming(request) => match answer {
-                Some(true) => self.ask(request, true),
-                Some(false) => AssistAction::None,
-                None => {
-                    self.state = State::Confirming(request);
-                    AssistAction::None
-                }
-            },
-            State::Waiting(preview) => {
-                if answer == Some(false) {
-                    // Cancelled: the answer, if it comes, belongs to nobody.
-                    self.generation += 1;
-                } else {
-                    self.state = State::Waiting(preview);
-                }
+            (State::Showing(shown), PanelKey::Apply) => self.accept(*shown),
+            (State::Showing(shown), PanelKey::Accept) if !shown.changes_a_file() => {
+                self.accept(*shown)
+            }
+            (State::Waiting(_), PanelKey::Dismiss) => {
+                // Cancelled: the answer, if it comes, belongs to nobody.
+                self.generation += 1;
                 AssistAction::None
             }
-            State::Showing(shown) => match answer {
-                Some(true) => self.accept(*shown, files),
-                Some(false) => AssistAction::None,
-                None => {
-                    self.state = State::Showing(shown);
-                    AssistAction::None
-                }
-            },
+            (_, PanelKey::Dismiss) => AssistAction::None,
+            (state, _) => {
+                self.state = state;
+                AssistAction::None
+            }
         }
     }
 
@@ -236,6 +250,7 @@ impl Assistant {
             }
             None => (None, None),
         };
+        self.scroll.set(0);
         self.state = State::Showing(Box::new(Shown { diagnosis, plan, warning }));
         AssistAction::None
     }
@@ -282,6 +297,9 @@ impl Assistant {
         let label = self.provider_label().unwrap_or_default();
         let width = width.saturating_sub(2).max(10);
         let muted = |line: String| PanelLine::new(line, PanelTone::Muted);
+        let normal = |lines: Vec<String>| -> Vec<PanelLine> {
+            lines.into_iter().map(|line| PanelLine::new(line, PanelTone::Normal)).collect()
+        };
         match &self.state {
             State::Idle => None,
             State::Offered(failure) => {
@@ -289,27 +307,28 @@ impl Assistant {
             }
             State::Waiting(preview) => {
                 let mut lines = vec![muted(text::waiting_for(&label))];
-                lines.extend(clipped(wrap_text(preview, width), PanelTone::Normal, ""));
+                lines.extend(window(normal(wrap_text(preview, width)), &self.scroll));
                 Some(lines)
             }
             State::Confirming(request) => {
                 let mut lines = vec![muted(text::will_send_to(&label))];
-                lines.extend(clipped(wrap_text(&request.message, width), PanelTone::Normal, ""));
+                lines.extend(window(normal(wrap_text(&request.message, width)), &self.scroll));
                 lines.push(muted(text::CONFIRM_SEND.to_owned()));
                 Some(lines)
             }
-            State::Showing(shown) => Some(shown_lines(shown, &label, width)),
+            State::Showing(shown) => Some(shown_lines(shown, &label, width, &self.scroll)),
         }
     }
 
     fn ask(&mut self, request: AiRequest, consented: bool) -> AssistAction {
         self.generation += 1;
         self.asked_at = Some(Instant::now());
+        self.scroll.set(0);
         self.state = State::Waiting(String::new());
         AssistAction::Ask { request, generation: self.generation, consented }
     }
 
-    fn accept(&mut self, shown: Shown, _files: &dyn FileSystem) -> AssistAction {
+    fn accept(&mut self, shown: Shown) -> AssistAction {
         match (shown.diagnosis.action, shown.plan) {
             (Some(ProposedAction::Command(command)), _) => AssistAction::UseCommand(command),
             (Some(ProposedAction::Patch(_)), Some(Ok(plan))) => {

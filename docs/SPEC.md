@@ -125,7 +125,7 @@ comandos y detectar errores. Visualmente son discretos: una marca en el margen, 
 
 - Compatibilidad xterm-256color y color verdadero, pantalla alternativa, ratón, pegado delimitado.
 - Scroll hacia atrás (10 000 líneas por defecto), selección, copiar/pegar, redimensionado.
-- Enlaces: se abren con ⌘+clic; solo esquemas `http`, `https` y `file`.
+- Enlaces: se abren con ⌘+clic; solo esquemas `http` y `https`. Los `file` se muestran en el Finder.
 - Fuente y tamaño configurables. Sin ligaduras ni imágenes en la primera versión.
 
 ### 4.2 Editor de entrada (M3)
@@ -620,6 +620,31 @@ Cada hito termina con algo usable y con las mediciones del apartado 2 repetidas.
   SSH solo están probados en tests. `⏵` y `⇄` no están en la fuente y salían como recuadros.
 - **Dependencias:** `serde_json` sube a 1.0.157 por RUSTSEC-2026-0649 y -0650 (JSON no fiable
   podía desbordar la pila).
+- **Auditoría de seguridad (2026-12-08):** cinco arreglos tras revisar el proyecto entero.
+  - *Comando de la IA:* si el editor no está activo y el programa no admite pegado delimitado,
+    un comando de varias líneas ya no se envía (cada salto valía por un Intro y ejecutaba las
+    líneas anteriores): se copia al portapapeles y se avisa. De la respuesta se quitan también
+    los caracteres invisibles (marcas de dirección y de ancho cero), que permitían mostrar un
+    comando distinto del que se colocaba. El aviso de comando destructivo mira todas las líneas
+    y reconoce `rm -R`, rutas completas (`/usr/bin/sudo`), `>/dev/…` sin espacio y
+    `bash <(curl …)`.
+  - *Enlaces `file://`:* ⌘+clic ya no los abre (un `.command` o una `.app` se ejecutaban); se
+    muestran en el Finder con `open -R`, y solo si nombran una ruta absoluta de esta máquina.
+  - *Tab:* un `~` o `$` inicial solo se deja sin escapar si lo tecleó el usuario. Una carpeta
+    llamada `~` se completa como `\~/`, no como la carpeta personal.
+  - *Redacción:* la salida que va a la IA usa un redactor de texto (`redact_text`), línea a
+    línea y sin sintaxis de shell: antes un `#` o un apóstrofo en la salida dejaban pasar lo
+    que venía detrás. Se redacta antes de recortar. Formas nuevas, también en el historial:
+    `nombre: valor` y JSON, parámetros de URL, `Authorization` entre comillas, `curl -u`,
+    `mysql -p…`, `sshpass -p`, `docker login -p`, nombres acabados en `password`, `token`,
+    `secret` o `_KEY`, claves PGP y más prefijos de token (Stripe, Google, AWS temporal, npm,
+    Hugging Face, SendGrid). El comando de las notificaciones también pasa por la redacción.
+  - *Panel de la IA:* Intro ya no aplica un cambio de archivo; hace falta `⌘Intro`, para que
+    un Intro tecleado a ciegas no escriba en disco. Lo que se envía y lo que se aplica se
+    leen enteros desplazando con `↑`/`↓` (antes solo se veían 10 líneas). El panel deja pasar
+    los atajos de la ventana.
+  - *Sin probar en la ventana:* todo lo anterior tiene pruebas automáticas; ninguno de los
+    cinco se ha comprobado a mano.
 - **Nombre:** el programa se presenta como «🍺 Beerminal» (título de la ventana y nombre de la
   aplicación). El ejecutable, el identificador y las carpetas siguen siendo `beerminal`.
 - **Mensajes:** los avisos de configuración mezclan español con el detalle del error en inglés.
