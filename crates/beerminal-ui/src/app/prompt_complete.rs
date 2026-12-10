@@ -63,6 +63,11 @@ impl PromptController {
         if !idle || !buffer.cursor_at_end() || text.is_empty() || text.contains('\n') {
             return None;
         }
+        if let Some((line, found)) = editing.inline.borrow().as_ref() {
+            if line == text {
+                return found.clone();
+            }
+        }
         let env = Environment {
             cwd: editing.cwd.as_deref(),
             home: self.home_for(editing),
@@ -71,7 +76,9 @@ impl PromptController {
             variables: &self.variables,
         };
         let history = self.history.list().entries().iter().map(|entry| entry.command.as_str());
-        inline_suggestion(text, &env, history)
+        let found = inline_suggestion(text, &env, history);
+        *editing.inline.borrow_mut() = Some((text.to_owned(), found.clone()));
+        found
     }
 
     /// Lets the completion menu handle a key. Returns `false` when the menu
@@ -123,6 +130,8 @@ impl PromptController {
             return;
         };
         let known = editing.remote.as_mut().is_some_and(|remote| remote.answer(id, data));
+        // What the server just told may change what is worth offering.
+        *editing.inline.borrow_mut() = None;
         self.import_remote_history(&mut editing);
         let ready = editing.remote.as_ref().is_some_and(|remote| !remote.is_waiting());
         if known && ready && editing.completion_pending {

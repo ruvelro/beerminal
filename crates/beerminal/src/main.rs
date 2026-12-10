@@ -12,9 +12,9 @@ use beerminal_core::ports::{
     WindowStateStore,
 };
 use beerminal_infra::{
-    enable_key_repeat, install_files, BackedUpWriter, ConfigPaths, DataPaths, FileSettings,
-    FileWindowState, KeychainSecrets, LocalFileSystem, SqliteHistory, SystemClipboard,
-    SystemNotifier, SystemOpener,
+    enable_key_repeat, install_files, BackedUpWriter, BackgroundHistory, BoundedFileSystem,
+    ConfigPaths, DataPaths, FileSettings, FileWindowState, KeychainSecrets, LocalFileSystem,
+    SqliteHistory, SystemClipboard, SystemNotifier, SystemOpener,
 };
 use beerminal_term::{
     integration_files, IntegrationPaths, PtySession, SessionOptions, ShellCommand,
@@ -71,7 +71,8 @@ fn main() -> ExitCode {
         settings: Box::new(FileSettings::new(config_paths)),
         clipboard: Box::new(SystemClipboard::new()),
         opener: Box::new(SystemOpener),
-        files: Arc::new(LocalFileSystem),
+        // Questions about files are asked while typing: none may hang the window.
+        files: Arc::new(BoundedFileSystem::new(Arc::new(LocalFileSystem))),
         home: ui_home,
         history_factory,
         remote_hosts: remote_hosts(data_home.as_deref()),
@@ -109,7 +110,11 @@ fn history_factory(home: Option<&Path>) -> HistoryFactory {
             eprintln!("beerminal: history will not be saved: {error}");
             SqliteHistory::in_memory(limit)
         }) {
-            Ok(store) => Box::new(store) as Box<dyn HistoryStore>,
+            // Each command is stored as it runs: off the thread that draws.
+            Ok(store) => match BackgroundHistory::start(store) {
+                Ok(background) => Box::new(background) as Box<dyn HistoryStore>,
+                Err(_) => Box::new(NoHistory),
+            },
             Err(_) => Box::new(NoHistory),
         }
     })

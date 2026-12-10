@@ -668,3 +668,43 @@ fn the_likeliest_path_is_offered_while_typing_and_right_takes_it() {
     harness.type_text("cd p");
     assert_eq!(harness.cursor_row(true), "listo> cd proyectos/web/", "from the history");
 }
+
+/// The local file system, counting how many directories it lists.
+struct CountingFiles(std::sync::atomic::AtomicUsize);
+
+impl beerminal_core::ports::FileSystem for CountingFiles {
+    fn exists(&self, path: &Path) -> bool {
+        LocalFileSystem.exists(path)
+    }
+
+    fn read(&self, path: &Path, max_bytes: u64) -> Option<Vec<u8>> {
+        LocalFileSystem.read(path, max_bytes)
+    }
+
+    fn list_dir(&self, path: &Path, limit: usize) -> Option<Vec<beerminal_core::ports::DirEntry>> {
+        self.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        LocalFileSystem.list_dir(path, limit)
+    }
+}
+
+#[test]
+fn drawing_the_same_line_again_does_not_list_directories_again() {
+    let prepare = |home: &Path| fs::create_dir_all(home.join("proyectos")).unwrap();
+    let Some(mut harness) = Harness::prepared("inline-cache", "", prepare) else { return };
+    let files = Arc::new(CountingFiles(std::sync::atomic::AtomicUsize::new(0)));
+    harness.prompt.files = files.clone();
+    let listed = || files.0.load(std::sync::atomic::Ordering::Relaxed);
+
+    harness.type_text("cd pro");
+    assert_eq!(harness.cursor_row(true), "listo> cd proyectos/");
+    let after_first_frame = listed();
+    assert!(after_first_frame > 0);
+    for _ in 0..10 {
+        assert_eq!(harness.cursor_row(true), "listo> cd proyectos/");
+    }
+    assert_eq!(listed(), after_first_frame, "one look per text, not per frame");
+
+    harness.type_text("y");
+    harness.cursor_row(true);
+    assert!(listed() > after_first_frame, "a new text is looked up again");
+}

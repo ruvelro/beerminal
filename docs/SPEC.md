@@ -708,8 +708,12 @@ Cada hito termina con algo usable y con las mediciones del apartado 2 repetidas.
     Tras esa riada la huella era de 67 MB con el historial de pantalla lleno: es el coste de la
     rejilla del emulador, explicado en el apartado 2. La oclusión
     y el panel de ajustes no se han probado a mano.
-  - *Sigue en el hilo de la interfaz:* SQLite en cada comando, la sugerencia en línea por
-    fotograma y la comprobación de rutas por pulsación.
+  - *Fuera del hilo de la interfaz (segunda tanda):* el historial se escribe en un hilo propio
+    (`BackgroundHistory`): guardar un comando y su resultado solo encola, y lo encolado se termina
+    al cerrar. Las preguntas al sistema de archivos pasan por `BoundedFileSystem`, que espera
+    60 ms como mucho (2 s para leer un archivo) y, mientras un volumen sigue colgado, contesta
+    «no se sabe» al instante. La sugerencia en línea se calcula una vez por texto de la línea, no
+    en cada fotograma.
 - **Nombre:** el programa se presenta como «🍺 Beerminal» (título de la ventana y nombre de la
   aplicación). El ejecutable, el identificador y las carpetas siguen siendo `beerminal`.
 - **Mensajes:** los avisos de configuración mezclan español con el detalle del error en inglés.

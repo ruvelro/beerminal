@@ -52,6 +52,9 @@ pub(crate) struct Editing {
     /// What the previous command suggests typing now, offered while the line is empty.
     pub(super) offer: Option<Offer>,
     pub(super) checked_paths: RefCell<HashMap<String, bool>>,
+    /// The inline completion worked out for a text of the line, so that
+    /// drawing the same line again does not list directories again.
+    pub(super) inline: RefCell<Option<(String, Option<String>)>>,
 }
 
 /// What the prompt did with a key.
@@ -243,6 +246,7 @@ impl PromptController {
             pending_import,
             offer: self.offer.take(),
             checked_paths: RefCell::new(HashMap::new()),
+            inline: RefCell::new(None),
         }));
     }
 
