@@ -43,5 +43,23 @@ jobs:
           test -x /bin/zsh
           test -x /bin/bash
 
+      - name: Diagnose bash start-up (temporary)
+        continue-on-error: true
+        run: |
+          home=$(mktemp -d)
+          echo "PS1='listo> '" > "$home/.bashrc"
+          echo "PATH entries: $(echo "$PATH" | tr ':' '\n' | wc -l)"
+          time /bin/bash -c 'compgen -c | wc -lc'
+          env | cut -d= -f1 | tr '\n' ' '
+          echo
+          (sleep 20; echo exit) | env HOME="$home" PS4='+ $SECONDS ' TERM=xterm-256color \
+            BEERMINAL_NONCE=00112233445566778899aabbccddeeff \
+            BEERMINAL_BASH_INTEGRATION="$PWD/crates/beerminal-term/assets/beerminal.bash" \
+            perl -e 'alarm 90; exec @ARGV' script -q /dev/null \
+            /bin/bash --rcfile "$PWD/crates/beerminal-term/assets/bashrc" -i -x > trace.txt 2>&1 || true
+          wc -l trace.txt
+          cut -c1-180 trace.txt | head -120
+          echo ...
+          cut -c1-180 trace.txt | tail -60
       - name: script/check
         run: script/check
