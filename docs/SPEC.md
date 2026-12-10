@@ -526,6 +526,11 @@ Cada hito termina con algo usable y con las mediciones del apartado 2 repetidas.
   acento descompuesto ya no se parten. `\~` + Tab completa dentro del archivo llamado `~`, no en
   la carpeta personal. Queda como límite que los acentos descompuestos (NFD) no se dibujan: la
   rejilla guarda un carácter por celda.
+- **Arranque de bash (corregido):** con la configuración regional en UTF-8, bash 3.2 (el de
+  macOS) tardaba unos 26 s en dar el primer prompt: sustituir miles de saltos de línea en una
+  cadena larga es cuadrático en esa versión. La lista de comandos se une ahora con `tr` y las
+  respuestas sobre archivos se codifican línea a línea. Lo destapó el CI, cuyo entorno usa UTF-8;
+  los tests de bash fijan ya esa configuración.
 - **Siguiente paso (añadido):** tras un comando sencillo que termina bien se ofrece el paso
   habitual en el siguiente prompt, por el mismo camino que las erratas y sin panel: `cd` tras
   `mkdir`, `git clone`, `git init` y `cargo new`; `git commit` tras `git add`; `git push` tras

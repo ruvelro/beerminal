@@ -31,6 +31,18 @@ __beerminal_encode() {
     REPLY=$value
 }
 
+# Encodes standard input line by line, joined by encoded newlines; result in
+# REPLY. Text with many lines is never encoded in one piece, which old
+# versions of bash do very slowly.
+__beerminal_encode_lines() {
+    local line encoded=
+    while IFS= read -r line || [ -n "$line" ]; do
+        __beerminal_encode "$line"
+        encoded+=$REPLY%0A
+    done
+    REPLY=${encoded%\%0A}
+}
+
 __beerminal_mark() {
     builtin printf '\033]7717;%s;%s\007' "$__beerminal_nonce" "$1"
 }
@@ -45,10 +57,12 @@ __beerminal_names() {
     [ "$signature" = "$__beerminal_names_signature" ] && return
     __beerminal_names_signature=$signature
     local names variables
-    names=$(compgen -c)
-    variables=$(compgen -v)
-    __beerminal_encode "${names//$'\n'/ }"; names=$REPLY
-    __beerminal_encode "${variables//$'\n'/ }"
+    # Joined by "tr": bash 3.2 takes many seconds to replace thousands of
+    # newlines in a long string when the locale is UTF-8.
+    names=$(compgen -c | LC_ALL=C command tr '\n' ' ')
+    variables=$(compgen -v | LC_ALL=C command tr '\n' ' ')
+    __beerminal_encode "$names"; names=$REPLY
+    __beerminal_encode "$variables"
     __beerminal_mark "names;list=$names;vars=$REPLY"
 }
 
@@ -154,7 +168,8 @@ __beerminal_query() {
                     [ -e "$entry" ] || [ -L "$entry" ] || continue
                     name=${entry##*/}
                     [ -d "$entry" ] && name=$name/
-                    data+=$name$'\n'
+                    __beerminal_encode "$name"
+                    data+=$REPLY%0A
                     count=$((count + 1))
                     [ "$count" -ge 2000 ] && break
                 done
@@ -166,7 +181,8 @@ __beerminal_query() {
                 local size
                 size=$(command wc -c < "$target")
                 if [ "${size//[[:space:]]/}" -le 262144 ]; then
-                    data=$(< "$target")
+                    __beerminal_encode_lines < "$target"
+                    data=$REPLY
                     ok=1
                 fi
             fi
@@ -174,12 +190,14 @@ __beerminal_query() {
         tail)
             # The end of a file that may be large (the shell's history).
             if [ -f "$target" ] && [ -r "$target" ]; then
-                data=$(command tail -c 131072 -- "$target" 2>/dev/null) && ok=1
+                __beerminal_encode_lines < <(command tail -c 131072 -- "$target" 2>/dev/null)
+                data=$REPLY
+                ok=1
             fi
             ;;
     esac
-    __beerminal_encode "$data"
-    __beerminal_mark "reply;id=$id;ok=$ok;data=$REPLY"
+    # Each branch left `data` already encoded.
+    __beerminal_mark "reply;id=$id;ok=$ok;data=$data"
 }
 # Old versions of bash (3.2, still shipped by macOS) cannot attach a function
 # to a long key sequence, so the sequence is first mapped to a two-key one.
