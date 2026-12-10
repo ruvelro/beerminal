@@ -725,6 +725,9 @@ Cada hito termina con algo usable y con las mediciones del apartado 2 repetidas.
     60 ms como mucho (2 s para leer un archivo) y, mientras un volumen sigue colgado, contesta
     «no se sabe» al instante. La sugerencia en línea se calcula una vez por texto de la línea, no
     en cada fotograma.
+- **Icono:** una jarra de cerveza con un prompt en el cristal, dibujada con formas en
+  `script/icon.swift`. `script/icon` genera `assets/Beerminal.icns`, que se guarda en el
+  repositorio y `script/bundle` copia a la aplicación.
 - **Nombre:** el programa se presenta como «🍺 Beerminal» (título de la ventana y nombre de la
   aplicación). El ejecutable, el identificador y las carpetas siguen siendo `beerminal`.
 - **Mensajes:** los avisos de configuración mezclan español con el detalle del error en inglés.
