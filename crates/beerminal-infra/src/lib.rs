@@ -2,6 +2,7 @@
 
 #![forbid(unsafe_code)]
 
+mod atomic_write;
 mod background_history;
 mod bounded_files;
 mod clipboard;

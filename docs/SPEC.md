@@ -520,6 +520,12 @@ Cada hito termina con algo usable y con las mediciones del apartado 2 repetidas.
   programa compilado (Apache Ant es un script); y la respuesta a «¿integrar la shell del
   servidor?» no se teclea pasados 100 s, porque la shell deja de esperarla a los 120 y lo
   tecleado acabaría en la conexión.
+- **Limpieza (añadido):** las escrituras de archivos de infraestructura pasan por un único
+  `write_atomically` (archivo aparte creado nuevo y privado, `fsync`, renombrado). El editor de
+  línea se mueve y borra por caracteres completos (grafemas): un emoji compuesto o una letra con
+  acento descompuesto ya no se parten. `\~` + Tab completa dentro del archivo llamado `~`, no en
+  la carpeta personal. Queda como límite que los acentos descompuestos (NFD) no se dibujan: la
+  rejilla guarda un carácter por celda.
 - **Siguiente paso (añadido):** tras un comando sencillo que termina bien se ofrece el paso
   habitual en el siguiente prompt, por el mismo camino que las erratas y sin panel: `cd` tras
   `mkdir`, `git clone`, `git init` y `cargo new`; `git commit` tras `git add`; `git push` tras

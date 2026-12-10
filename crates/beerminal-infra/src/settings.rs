@@ -1,5 +1,6 @@
 //! File-backed implementation of the settings port.
 
+use crate::atomic_write::{write_atomically, Access};
 use std::path::PathBuf;
 use std::time::SystemTime;
 
@@ -106,18 +107,8 @@ fn replace_file(file: &std::path::Path, content: &str) -> std::io::Result<()> {
     if let Some(directory) = file.parent() {
         std::fs::create_dir_all(directory)?;
     }
-    let temporary = file.with_extension("toml.tmp");
-    let written = std::fs::write(&temporary, content).and_then(|()| {
-        // Keep the permissions the user gave the file, if it exists.
-        if let Ok(metadata) = std::fs::metadata(file) {
-            std::fs::set_permissions(&temporary, metadata.permissions())?;
-        }
-        std::fs::rename(&temporary, file)
-    });
-    if written.is_err() {
-        let _ = std::fs::remove_file(&temporary);
-    }
-    written
+    // Keeps the permissions the user gave the file, if it exists.
+    write_atomically(file, content.as_bytes(), Access::AsBefore)
 }
 
 #[cfg(test)]

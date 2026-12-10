@@ -1,8 +1,9 @@
 //! Installation of the shell integration scripts.
 
-use std::fs::{self, DirBuilder, OpenOptions, Permissions};
-use std::io::{self, ErrorKind, Write};
-use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
+use crate::atomic_write::{write_atomically, Access};
+use std::fs::{self, DirBuilder, Permissions};
+use std::io::{self, ErrorKind};
+use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::path::Path;
 
 const PRIVATE_DIR: u32 = 0o700;
@@ -38,19 +39,7 @@ fn install_file(dir: &Path, name: &str, contents: &str) -> io::Result<()> {
     if fs::read(&target).is_ok_and(|current| current == contents.as_bytes()) {
         return fs::set_permissions(&target, Permissions::from_mode(PRIVATE_FILE));
     }
-    let temporary = dir.join(format!(".{name}.{}.tmp", std::process::id()));
-    let _ = fs::remove_file(&temporary);
-    let written = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(PRIVATE_FILE)
-        .open(&temporary)
-        .and_then(|mut file| file.write_all(contents.as_bytes()))
-        .and_then(|()| fs::rename(&temporary, &target));
-    if written.is_err() {
-        let _ = fs::remove_file(&temporary);
-    }
-    written
+    write_atomically(&target, contents.as_bytes(), Access::Private)
 }
 
 #[cfg(test)]
