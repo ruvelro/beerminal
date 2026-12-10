@@ -39,7 +39,8 @@ pub(crate) const NOTHING_TO_UNDO: &str = "No hay ningún cambio que deshacer";
 pub(crate) const AI_NOT_CONFIGURED: &str =
     "La IA no está configurada: elige el proveedor en Ajustes (⌘,)";
 pub(crate) const NO_REMOTE_PATCHES: &str = "En un servidor no se aplican cambios de archivos";
-pub(crate) const CONFIRM_SEND: &str = "Intro: enviar (se recordará) · ↑↓: ver todo · Esc: cancelar";
+pub(crate) const CONFIRM_SEND: &str =
+    "⌘Intro: enviar (se recordará) · ↑↓: ver todo · Esc: cancelar";
 pub(crate) const ACCEPT_COMMAND: &str = "Intro: poner el comando en la línea · Esc: cerrar";
 pub(crate) const ACCEPT_PATCH: &str = "⌘Intro: aplicar el cambio · ↑↓: ver todo · Esc: cerrar";
 pub(crate) const CLOSE_ANSWER: &str = "Esc: cerrar";

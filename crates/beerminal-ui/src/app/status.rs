@@ -12,7 +12,7 @@ use beerminal_core::screen::{Rgb, StatusBar, StatusSegment, StatusSide};
 use beerminal_core::shell::{ShellContext, ShellScope};
 use beerminal_core::theme::Palette;
 
-use super::assist::AssistPhase;
+use super::assist_view::AssistPhase;
 use super::notice::Notice;
 use super::running::Running;
 use super::settings_text::save_failed;

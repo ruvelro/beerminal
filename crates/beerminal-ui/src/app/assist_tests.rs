@@ -71,7 +71,7 @@ impl Fixture {
         let block = self.block(command, 1, ShellScope::Local);
         self.assistant.command_finished(&block, Some(output.to_owned()));
         assert_eq!(self.assistant.start(&LocalFileSystem, false), AssistAction::None);
-        match self.press(NamedKey::Enter) {
+        match self.press_with_command(NamedKey::Enter) {
             AssistAction::Ask { request, generation, consented: true } => (request, generation),
             other => panic!("expected the question to be asked, got {other:?}"),
         }
@@ -144,7 +144,11 @@ fn a_failure_is_offered_previewed_and_explained() {
     assert!(preview.contains("Se enviará a Prueba (modelo)"), "{preview}");
     assert!(preview.contains("python main.py") && preview.contains("SyntaxError"), "{preview}");
 
-    let AssistAction::Ask { request, generation, consented } = fixture.press(NamedKey::Enter)
+    // A plain Enter, perhaps typed ahead, sends nothing anywhere.
+    assert_eq!(fixture.press(NamedKey::Enter), AssistAction::None);
+    assert_eq!(fixture.panel(), preview);
+    let AssistAction::Ask { request, generation, consented } =
+        fixture.press_with_command(NamedKey::Enter)
     else {
         panic!("the question should be asked");
     };
@@ -345,7 +349,10 @@ fn everything_that_would_be_sent_can_be_read_by_scrolling() {
     let bottom = fixture.panel();
     assert_eq!(fixture.press(NamedKey::Up), AssistAction::None);
     assert_ne!(fixture.panel(), bottom);
-    assert!(matches!(fixture.press(NamedKey::Enter), AssistAction::Ask { consented: true, .. }));
+    assert!(matches!(
+        fixture.press_with_command(NamedKey::Enter),
+        AssistAction::Ask { consented: true, .. }
+    ));
 }
 
 #[test]

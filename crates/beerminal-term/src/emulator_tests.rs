@@ -131,6 +131,20 @@ fn a_declined_or_unanswered_request_trusts_nothing() {
 }
 
 #[test]
+fn an_answer_that_comes_too_late_is_not_given() {
+    let (mut emulator, _events) = emulator();
+    let local = SessionNonce::from_random([0x11; 16]);
+    emulator.process(&mark(&local, "command-start;cmd=ssh web"));
+    emulator.process(&mark(&local, "remote-request;dest=web"));
+    // The shell has given up waiting and ssh is already talking to the server.
+    let Some(long_ago) = Instant::now().checked_sub(REMOTE_ANSWER_WINDOW) else { return };
+    emulator.pending_remote = Some(("web".to_owned(), long_ago));
+    assert!(!emulator.accept_remote(SessionNonce::from_random([0x22; 16])));
+    assert!(!emulator.reject_remote(), "nor is a refusal typed");
+    assert!(emulator.remotes.is_empty());
+}
+
+#[test]
 fn lines_above_the_view_are_dropped() {
     assert_eq!(visible_point(-4, 0, 3), None);
 }

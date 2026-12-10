@@ -513,6 +513,13 @@ Cada hito termina con algo usable y con las mediciones del apartado 2 repetidas.
 - **Erratas (M7):** si un comando termina con «orden no encontrada» (127) y hay un único comando
   conocido a una o dos erratas, se ofrece corregido como sugerencia en el siguiente prompt; lo
   mismo con subcomandos de las órdenes con firma conocida (`git stauts`). Nunca se ejecuta solo.
+- **Seguridad, segunda tanda (añadido):** el consentimiento para enviar a la IA pide `⌘Intro`,
+  como aplicar un cambio de archivo; `ai.endpoint` se valida por el host real de la dirección y
+  no admite parte de usuario (`http://localhost:x@otro`); las peticiones a los proveedores no
+  siguen redirecciones, para que la clave no viaje a otra dirección; `ant` solo se usa si es un
+  programa compilado (Apache Ant es un script); y la respuesta a «¿integrar la shell del
+  servidor?» no se teclea pasados 100 s, porque la shell deja de esperarla a los 120 y lo
+  tecleado acabaría en la conexión.
 - **Siguiente paso (añadido):** tras un comando sencillo que termina bien se ofrece el paso
   habitual en el siguiente prompt, por el mismo camino que las erratas y sin panel: `cd` tras
   `mkdir`, `git clone`, `git init` y `cargo new`; `git commit` tras `git add`; `git push` tras

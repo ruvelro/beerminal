@@ -1,13 +1,29 @@
 //! The assistant's answer as panel lines, and the keys its panel takes.
 
 use std::cell::Cell;
+use std::time::Instant;
 
-use beerminal_core::diagnosis::ProposedAction;
+use beerminal_core::diagnosis::{Diagnosis, PatchPlan, ProposedAction};
 use beerminal_core::keys::{Key, KeyPress, NamedKey};
 use beerminal_core::screen::{wrap_text, PanelLine, PanelTone};
 
-use super::assist::{Shown, MAX_SHOWN_LINES};
+use super::assist::{Assistant, State, MAX_SHOWN_LINES};
 use super::messages as text;
+
+/// An answer on screen.
+pub(super) struct Shown {
+    pub(super) diagnosis: Diagnosis,
+    /// For a proposed file change: the checked plan, or why it cannot be applied.
+    pub(super) plan: Option<Result<PatchPlan, String>>,
+    pub(super) warning: Option<&'static str>,
+}
+
+impl Shown {
+    /// Whether accepting this answer writes to a file.
+    pub(super) fn changes_a_file(&self) -> bool {
+        matches!(self.plan, Some(Ok(_)))
+    }
+}
 
 /// What a key means to the assistant's panel.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -106,4 +122,62 @@ pub(super) fn window(body: Vec<PanelLine>, scroll: &Cell<usize>) -> Vec<PanelLin
     let last = first + shown.len();
     shown.push(PanelLine::new(text::lines_shown(first + 1, last, total), PanelTone::Muted));
     shown
+}
+
+/// What the assistant is doing, as the status bar tells it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum AssistPhase {
+    /// No provider is configured.
+    Off,
+    Idle,
+    /// A command failed and help is on offer.
+    Offered,
+    Confirming,
+    /// Asked at this moment; the answer has not arrived.
+    Waiting(Instant),
+    Showing,
+}
+
+impl Assistant {
+    /// What the assistant is doing, for the status bar.
+    pub(crate) fn phase(&self) -> AssistPhase {
+        match (&self.provider, &self.state) {
+            (None, _) => AssistPhase::Off,
+            (Some(_), State::Idle) => AssistPhase::Idle,
+            (Some(_), State::Offered(_)) => AssistPhase::Offered,
+            (Some(_), State::Confirming(_)) => AssistPhase::Confirming,
+            (Some(_), State::Waiting(_)) => {
+                AssistPhase::Waiting(self.asked_at.unwrap_or_else(Instant::now))
+            }
+            (Some(_), State::Showing(_)) => AssistPhase::Showing,
+        }
+    }
+
+    /// What to draw over the bottom of the screen, `width` columns wide.
+    pub(crate) fn lines(&self, width: usize) -> Option<Vec<PanelLine>> {
+        let label = self.provider_label().unwrap_or_default();
+        let width = width.saturating_sub(2).max(10);
+        let muted = |line: String| PanelLine::new(line, PanelTone::Muted);
+        let normal = |lines: Vec<String>| -> Vec<PanelLine> {
+            lines.into_iter().map(|line| PanelLine::new(line, PanelTone::Normal)).collect()
+        };
+        match &self.state {
+            State::Idle => None,
+            State::Offered(failure) => {
+                Some(vec![muted(text::diagnosis_offer(failure.block.exit_code.unwrap_or(-1)))])
+            }
+            State::Waiting(preview) => {
+                let mut lines = vec![muted(text::waiting_for(&label))];
+                lines.extend(window(normal(wrap_text(preview, width)), &self.scroll));
+                Some(lines)
+            }
+            State::Confirming(request) => {
+                let mut lines = vec![muted(text::will_send_to(&label))];
+                lines.extend(window(normal(wrap_text(&request.message, width)), &self.scroll));
+                lines.push(muted(text::CONFIRM_SEND.to_owned()));
+                Some(lines)
+            }
+            State::Showing(shown) => Some(shown_lines(shown, &label, width, &self.scroll)),
+        }
+    }
 }

@@ -25,6 +25,11 @@ use crate::scroll::{ScrollProbe, Scrolled};
 /// with the local shell's or with each other's.
 const REMOTE_ID_SPACING: u64 = 1 << 32;
 
+/// How long the local shell waits for the answer to its request to integrate
+/// a remote one. It gives up at 120 seconds and connects; anything typed to
+/// it after that would land in the connection, in front of the server.
+const REMOTE_ANSWER_WINDOW: Duration = Duration::from_secs(100);
+
 /// A shell at the other end of a connection opened from the local shell.
 struct RemoteShell {
     /// The secret given to that shell alone; the local one stays private.
@@ -46,8 +51,9 @@ pub(crate) struct Emulator {
     nonce: Option<SessionNonce>,
     /// Remote shells reached from the command the local shell is running.
     remotes: Vec<RemoteShell>,
-    /// Destination the local shell asked to integrate, awaiting an answer.
-    pending_remote: Option<String>,
+    /// Destination the local shell asked to integrate, awaiting an answer,
+    /// and when it asked.
+    pending_remote: Option<(String, Instant)>,
     remotes_opened: u64,
     /// Lines pushed into history since the session started.
     scrolled: i64,
@@ -151,18 +157,27 @@ impl Emulator {
     }
 
     /// Accepts the pending request: marks signed with `nonce` will be taken
-    /// as coming from the remote shell. Returns `false` if nothing was pending.
+    /// as coming from the remote shell. Returns `false` if nothing was
+    /// pending or the shell has stopped waiting, and then nothing must be
+    /// typed to it.
     pub(crate) fn accept_remote(&mut self, nonce: SessionNonce) -> bool {
-        let Some(destination) = self.pending_remote.take() else { return false };
+        let Some(destination) = self.take_pending_remote() else { return false };
         self.remotes_opened += 1;
         let blocks = BlockTracker::numbered_from(self.remotes_opened * REMOTE_ID_SPACING);
         self.remotes.push(RemoteShell { nonce, destination, blocks });
         true
     }
 
-    /// Declines the pending request. Returns `false` if nothing was pending.
+    /// Declines the pending request. Returns `false` if nothing was pending
+    /// or the shell has stopped waiting.
     pub(crate) fn reject_remote(&mut self) -> bool {
-        self.pending_remote.take().is_some()
+        self.take_pending_remote().is_some()
+    }
+
+    /// The destination still waiting for an answer, which stops being pending.
+    fn take_pending_remote(&mut self) -> Option<String> {
+        let (destination, asked) = self.pending_remote.take()?;
+        (asked.elapsed() < REMOTE_ANSWER_WINDOW).then_some(destination)
     }
 
     fn trackers(&self) -> impl Iterator<Item = &BlockTracker> {
@@ -316,7 +331,7 @@ impl Emulator {
 
     fn handle_local(&mut self, mark: ShellMark, line: StreamLine, at: Duration) -> Vec<ShellEvent> {
         if let ShellMark::RemoteRequest { destination } = &mark {
-            self.pending_remote = Some(destination.clone());
+            self.pending_remote = Some((destination.clone(), Instant::now()));
         }
         let events = self.blocks.handle(mark, line, at);
         if !self.blocks.is_running() {

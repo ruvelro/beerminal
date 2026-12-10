@@ -71,7 +71,7 @@ integration = "ask"     # integrar la shell de los servidores: "ask", "always" o
 [ai]
 provider = "none"       # "anthropic", "openai" (o compatible), "ollama", "openrouter" o "chatgpt"; "none" lo desactiva
 model = "claude-opus-5-5"   # opcional con anthropic, openrouter y chatgpt; obligatorio con los demás
-endpoint = "https://..."    # opcional; https salvo en localhost
+endpoint = "https://..."    # opcional; https salvo en localhost; sin usuario@ en la dirección
 automatic = false       # true: explicar cada fallo sin pulsar ⌘I
 
 [editor]
@@ -246,7 +246,7 @@ solo por tu usuario, como indica la guía de OpenAI. Al cerrarla se revoca en Op
 
 Cuando un comando falla aparece `✗ código N · ⌘I: explicar con IA`. Al pulsar `⌘I`:
 
-- La primera vez con cada proveedor ves exactamente lo que se va a enviar y decides (Intro o Esc).
+- La primera vez con cada proveedor ves exactamente lo que se va a enviar y decides (`⌘Intro` o Esc; un Intro a secas no envía nada).
 - La respuesta explica el fallo y puede proponer **un comando**, que Intro coloca en la línea sin
   ejecutarlo, o **un cambio en un archivo** del proyecto, que `⌘Intro` aplica y `⌥⌘Z` deshace.
   Intro a secas nunca escribe en disco.

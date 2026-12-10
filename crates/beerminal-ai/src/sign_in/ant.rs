@@ -25,10 +25,23 @@ const OVERRIDES: &[&str] = &["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"];
 const POLL: Duration = Duration::from_millis(200);
 const MAX_TOKEN_LEN: usize = 8 * 1024;
 
+/// How a compiled program starts on macOS: one architecture or several.
+const BINARY_MAGICS: &[[u8; 4]] =
+    &[[0xcf, 0xfa, 0xed, 0xfe], [0xce, 0xfa, 0xed, 0xfe], [0xca, 0xfe, 0xba, 0xbe]];
+
 /// The `ant` program, if it is installed.
 pub(crate) fn program(home: Option<&Path>) -> Option<PathBuf> {
     let go_bin = home.map(|home| home.join("go").join("bin").join("ant"));
-    LOCATIONS.iter().map(PathBuf::from).chain(go_bin).find(|path| path.is_file())
+    LOCATIONS.iter().map(PathBuf::from).chain(go_bin).find(|path| is_compiled_program(path))
+}
+
+/// Whether `path` is a compiled program. Apache Ant, the build tool, is
+/// also called `ant` and installed in the same places, but it is a shell
+/// script: running it with our arguments would start a build.
+fn is_compiled_program(path: &Path) -> bool {
+    let mut start = [0; 4];
+    let read = std::fs::File::open(path).and_then(|mut file| file.read_exact(&mut start));
+    read.is_ok() && BINARY_MAGICS.contains(&start)
 }
 
 /// Whether `ant` has a saved sign-in. Only the file's presence is checked.
@@ -171,6 +184,15 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("beerminal-ant-{name}-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[test]
+    fn a_script_called_ant_is_not_taken_for_the_program() {
+        let dir = temp_dir("kind");
+        let apache = script(&dir, "echo 'Buildfile: build.xml does not exist!'; exit 1");
+        assert!(!is_compiled_program(&apache), "Apache Ant starts with a shell script");
+        assert!(!is_compiled_program(&dir.join("missing")));
+        assert!(is_compiled_program(Path::new("/bin/ls")));
     }
 
     #[test]

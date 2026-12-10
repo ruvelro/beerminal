@@ -16,10 +16,9 @@ use beerminal_core::diagnosis::{
 };
 use beerminal_core::keys::KeyPress;
 use beerminal_core::ports::{AiError, AiProvider, AiRequest, FileSystem, PatchWriter};
-use beerminal_core::screen::{wrap_text, PanelLine, PanelTone};
 use beerminal_core::shell::ShellScope;
 
-use super::assist_view::{panel_key, shown_lines, window, PanelKey};
+use super::assist_view::{panel_key, PanelKey, Shown};
 use super::messages as text;
 
 const RECENT_COMMANDS: usize = 8;
@@ -44,27 +43,12 @@ pub(crate) enum AssistAction {
 }
 
 /// A failed command the assistant can be asked about.
-struct Failure {
-    block: Block,
-    output: Option<String>,
+pub(super) struct Failure {
+    pub(super) block: Block,
+    pub(super) output: Option<String>,
 }
 
-/// An answer on screen.
-pub(super) struct Shown {
-    pub(super) diagnosis: Diagnosis,
-    /// For a proposed file change: the checked plan, or why it cannot be applied.
-    pub(super) plan: Option<Result<PatchPlan, String>>,
-    pub(super) warning: Option<&'static str>,
-}
-
-impl Shown {
-    /// Whether accepting this answer writes to a file.
-    fn changes_a_file(&self) -> bool {
-        matches!(self.plan, Some(Ok(_)))
-    }
-}
-
-enum State {
+pub(super) enum State {
     Idle,
     /// A command failed; help is on offer.
     Offered(Box<Failure>),
@@ -76,9 +60,9 @@ enum State {
 }
 
 pub(crate) struct Assistant {
-    provider: Option<Arc<dyn AiProvider>>,
+    pub(super) provider: Option<Arc<dyn AiProvider>>,
     writer: Arc<dyn PatchWriter>,
-    state: State,
+    pub(super) state: State,
     /// Identifies the current question, so late answers to old ones are dropped.
     generation: u64,
     /// Where the failed command ran, for resolving a proposed file change.
@@ -88,24 +72,10 @@ pub(crate) struct Assistant {
     /// The last change applied, kept to be able to undo it.
     applied: Option<PatchPlan>,
     /// When the question being answered was asked.
-    asked_at: Option<Instant>,
+    pub(super) asked_at: Option<Instant>,
     /// How far down the panel's text has been scrolled. Drawing corrects it
     /// to what there is to show.
-    scroll: Cell<usize>,
-}
-
-/// What the assistant is doing, as the status bar tells it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum AssistPhase {
-    /// No provider is configured.
-    Off,
-    Idle,
-    /// A command failed and help is on offer.
-    Offered,
-    Confirming,
-    /// Asked at this moment; the answer has not arrived.
-    Waiting(Instant),
-    Showing,
+    pub(super) scroll: Cell<usize>,
 }
 
 impl Assistant {
@@ -195,8 +165,8 @@ impl Assistant {
     ///
     /// The panel takes the plain keys, so that typing does not reach the
     /// shell behind it, but leaves the window's shortcuts alone. Enter never
-    /// writes to a file: a typed-ahead Enter that lands on an answer must
-    /// not apply a change nobody read. That takes ⌘Enter.
+    /// sends anything out nor writes to a file: a typed-ahead Enter that
+    /// lands on the panel must not agree to what nobody read. That takes ⌘Enter.
     pub(crate) fn key(&mut self, press: &KeyPress) -> AssistAction {
         if matches!(self.state, State::Idle | State::Offered(_)) {
             // An offer does not capture the keyboard: typing goes on as usual.
@@ -210,9 +180,7 @@ impl Assistant {
             return AssistAction::None;
         }
         match (std::mem::replace(&mut self.state, State::Idle), key) {
-            (State::Confirming(request), PanelKey::Accept | PanelKey::Apply) => {
-                self.ask(request, true)
-            }
+            (State::Confirming(request), PanelKey::Apply) => self.ask(request, true),
             (State::Showing(shown), PanelKey::Apply) => self.accept(*shown),
             (State::Showing(shown), PanelKey::Accept) if !shown.changes_a_file() => {
                 self.accept(*shown)
@@ -273,20 +241,6 @@ impl Assistant {
         }
     }
 
-    /// What the assistant is doing, for the status bar.
-    pub(crate) fn phase(&self) -> AssistPhase {
-        match (&self.provider, &self.state) {
-            (None, _) => AssistPhase::Off,
-            (Some(_), State::Idle) => AssistPhase::Idle,
-            (Some(_), State::Offered(_)) => AssistPhase::Offered,
-            (Some(_), State::Confirming(_)) => AssistPhase::Confirming,
-            (Some(_), State::Waiting(_)) => {
-                AssistPhase::Waiting(self.asked_at.unwrap_or_else(Instant::now))
-            }
-            (Some(_), State::Showing(_)) => AssistPhase::Showing,
-        }
-    }
-
     /// Reverts the last applied file change.
     pub(crate) fn undo(&mut self) -> AssistAction {
         let Some(plan) = self.applied.take() else {
@@ -295,34 +249,6 @@ impl Assistant {
         match self.writer.replace(&plan.path, &plan.updated, &plan.original) {
             Ok(()) => AssistAction::Notify(text::patch_undone(&plan.path)),
             Err(reason) => AssistAction::Notify(text::patch_failed(&reason)),
-        }
-    }
-
-    /// What to draw over the bottom of the screen, `width` columns wide.
-    pub(crate) fn lines(&self, width: usize) -> Option<Vec<PanelLine>> {
-        let label = self.provider_label().unwrap_or_default();
-        let width = width.saturating_sub(2).max(10);
-        let muted = |line: String| PanelLine::new(line, PanelTone::Muted);
-        let normal = |lines: Vec<String>| -> Vec<PanelLine> {
-            lines.into_iter().map(|line| PanelLine::new(line, PanelTone::Normal)).collect()
-        };
-        match &self.state {
-            State::Idle => None,
-            State::Offered(failure) => {
-                Some(vec![muted(text::diagnosis_offer(failure.block.exit_code.unwrap_or(-1)))])
-            }
-            State::Waiting(preview) => {
-                let mut lines = vec![muted(text::waiting_for(&label))];
-                lines.extend(window(normal(wrap_text(preview, width)), &self.scroll));
-                Some(lines)
-            }
-            State::Confirming(request) => {
-                let mut lines = vec![muted(text::will_send_to(&label))];
-                lines.extend(window(normal(wrap_text(&request.message, width)), &self.scroll));
-                lines.push(muted(text::CONFIRM_SEND.to_owned()));
-                Some(lines)
-            }
-            State::Showing(shown) => Some(shown_lines(shown, &label, width, &self.scroll)),
         }
     }
 

@@ -114,6 +114,11 @@ fn agent() -> &'static ureq::Agent {
             // Error statuses carry a JSON explanation that is worth reading.
             .http_status_as_error(false)
             .timeout_global(Some(TIMEOUT))
+            // Keys and tokens travel in headers: they go to the address that
+            // was configured and nowhere a server may point to. A redirect
+            // comes back as its own status, which is then reported.
+            .max_redirects(0)
+            .max_redirects_will_error(false)
             .build()
             .into()
     })
@@ -179,5 +184,31 @@ mod tests {
         let response = post_json_stream(&endpoint, &[], &json!({}), &mut |_| lines += 1).unwrap();
         assert_eq!((lines, response.status), (0, 400));
         assert_eq!(response.json().body["error"]["message"], "no");
+    }
+
+    #[test]
+    fn a_redirect_is_reported_and_never_followed() {
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+
+        let elsewhere = TcpListener::bind("127.0.0.1:0").unwrap();
+        elsewhere.set_nonblocking(true).unwrap();
+        let target = format!("http://{}/v1", elsewhere.local_addr().unwrap());
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let endpoint = format!("http://{}", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut request = [0; 2048];
+            let _ = stream.read(&mut request).unwrap();
+            let answer = format!(
+                "HTTP/1.1 307 X\r\nlocation: {target}\r\ncontent-length: 0\r\nconnection: close\r\n\r\n"
+            );
+            stream.write_all(answer.as_bytes()).unwrap();
+        });
+
+        let headers = [("x-api-key", "secreta".to_owned())];
+        let response = post_json_text(&endpoint, &headers, &json!({})).unwrap();
+        assert_eq!(response.status, 307);
+        assert!(elsewhere.accept().is_err(), "the key must not travel to another address");
     }
 }
