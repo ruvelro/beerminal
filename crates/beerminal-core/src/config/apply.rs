@@ -21,6 +21,7 @@ impl Config {
                 let max = Self::MAX_SCROLLBACK_LINES as f32;
                 self.scrollback_lines = number_in(key, value, 0.0, max)?.round() as usize;
             }
+            "blocks.spacing" => self.block_spacing = flag(key, value)?,
             "theme.name" => self.theme = theme_name(key, value)?,
             "theme.dark" => self.dark_theme = theme_name(key, value)?,
             "theme.light" => self.light_theme = theme_name(key, value)?,

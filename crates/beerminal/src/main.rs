@@ -49,6 +49,7 @@ fn main() -> ExitCode {
         }
         let options = SessionOptions {
             scrollback_lines: request.config.scrollback_lines,
+            block_spacing: request.config.block_spacing,
             palette: request.palette,
             integration: integration.clone().filter(|_| request.config.shell_integration),
         };

@@ -57,6 +57,7 @@ impl Sandbox {
         };
         let options = SessionOptions {
             scrollback_lines: 500,
+            block_spacing: false,
             palette: Palette::default_dark(),
             integration: Some(IntegrationPaths {
                 directory: home.join("integration"),

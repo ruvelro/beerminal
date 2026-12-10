@@ -513,6 +513,16 @@ Cada hito termina con algo usable y con las mediciones del apartado 2 repetidas.
 - **Erratas (M7):** si un comando termina con «orden no encontrada» (127) y hay un único comando
   conocido a una o dos erratas, se ofrece corregido como sugerencia en el siguiente prompt; lo
   mismo con subcomandos de las órdenes con firma conocida (`git stauts`). Nunca se ejecuta solo.
+- **Siguiente paso (añadido):** tras un `mkdir` de una sola carpeta que termina bien se ofrece
+  `cd` a ella en el siguiente prompt, por el mismo camino que las erratas y sin panel. La línea se
+  analiza sin interpretarla: con cualquier metacarácter sin comillas no se ofrece nada, y el nombre
+  se repite literal, con sus comillas.
+- **Aire entre bloques (añadido):** `blocks.spacing` (activo por defecto) deja una fila vacía
+  entre el comando y su salida y otra antes del prompt. La inserta el emulador al ver las marcas
+  `command-start` y `command-end`, no la shell, así vale para zsh, bash y servidores sin tocar sus
+  scripts. La segunda fila solo se añade si hubo salida y el cursor quedó al principio de una
+  línea; las filas vacías no forman parte de la salida del bloque que se envía a la IA. Tamaño de
+  letra por defecto 14 (antes 13) y margen 8 (antes 6).
 - **Notificaciones (M7):** al terminar un comando de `notify.after_seconds` o más con la ventana
   sin foco o en otra pestaña. Se envían con `osascript`, pasando los textos como argumentos y no
   como código. macOS las muestra a nombre de «Editor de scripts».

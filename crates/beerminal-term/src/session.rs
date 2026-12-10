@@ -27,6 +27,8 @@ use crate::shell::ShellCommand;
 #[derive(Debug, Clone)]
 pub struct SessionOptions {
     pub scrollback_lines: usize,
+    /// Leave an empty row before and after the output of each command.
+    pub block_spacing: bool,
     /// Colors reported to programs that query them.
     pub palette: Palette,
     /// Where the shell integration is installed; `None` disables it.
@@ -62,7 +64,13 @@ impl PtySession {
 
         let (input, input_queue) = channel();
         let listener = SessionListener::new(Arc::clone(&sink), options.palette, input.clone());
-        let emulator = Emulator::new(size, options.scrollback_lines, nonce, listener.clone());
+        let emulator = Emulator::new(
+            size,
+            options.scrollback_lines,
+            options.block_spacing,
+            nonce,
+            listener.clone(),
+        );
         let emulator = Arc::new(FairMutex::new(emulator));
 
         let pty = tty::new(&command.into_pty_options(), window_size(size, cell), 0)

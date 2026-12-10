@@ -37,6 +37,8 @@ pub struct Config {
     /// Space between the window edge and the grid, in logical points.
     pub padding: f32,
     pub scrollback_lines: usize,
+    /// Leave an empty row before and after the output of each command.
+    pub block_spacing: bool,
     /// Theme used when the system appearance is not followed.
     pub theme: ThemeName,
     pub follow_system_appearance: bool,
@@ -104,11 +106,12 @@ impl Default for Config {
     fn default() -> Self {
         Self {
             font_family: "Menlo".to_owned(),
-            font_size: 13.0,
-            padding: 6.0,
+            font_size: 14.0,
+            padding: 8.0,
             // Each line costs a full row of cells (about 3 KB at 110 columns),
             // per tab: see SPEC section 2.
             scrollback_lines: 5_000,
+            block_spacing: true,
             theme: ThemeName::from_builtin(DEFAULT_DARK_THEME),
             follow_system_appearance: false,
             dark_theme: ThemeName::from_builtin(DEFAULT_DARK_THEME),

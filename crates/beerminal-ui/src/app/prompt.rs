@@ -7,7 +7,6 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use beerminal_core::completion::CompletionMenu;
-use beerminal_core::correction::correct_line;
 use beerminal_core::history::{
     entries_to_import, parse_zsh_history, HistoryList, HistorySearch, HistoryService, HostKey,
 };
@@ -19,6 +18,7 @@ use beerminal_core::screen::TerminalModes;
 use beerminal_core::shell::{ShellContext, ShellEvent, ShellScope};
 
 use super::prompt_keys::unix_now;
+use super::prompt_offer::Offer;
 
 /// Largest shell history file that will be imported.
 const MAX_IMPORT_BYTES: u64 = 32 * 1024 * 1024;
@@ -49,8 +49,8 @@ pub(crate) struct Editing {
     pub(super) completion_pending: bool,
     /// A remote shell's history file still to be imported, once it arrives.
     pub(super) pending_import: Option<(HostKey, PathBuf)>,
-    /// The previous command with its typo fixed, offered while the line is empty.
-    pub(super) correction: Option<String>,
+    /// What the previous command suggests typing now, offered while the line is empty.
+    pub(super) offer: Option<Offer>,
     pub(super) checked_paths: RefCell<HashMap<String, bool>>,
 }
 
@@ -80,8 +80,8 @@ pub(crate) struct PromptController {
     pub(super) outbox: Vec<Vec<u8>>,
     /// A storage failure not yet shown to the user.
     problem: Option<HistoryError>,
-    /// The last failed command with its typo fixed, for the next prompt.
-    correction: Option<String>,
+    /// What the last command suggests typing at the next prompt.
+    offer: Option<Offer>,
 }
 
 impl PromptController {
@@ -99,7 +99,7 @@ impl PromptController {
             variables: Vec::new(),
             outbox: Vec::new(),
             problem: None,
-            correction: None,
+            offer: None,
         }
     }
 
@@ -138,9 +138,9 @@ impl PromptController {
                 self.note(stored);
             }
             ShellEvent::CommandFinished(block) => {
-                self.correction = block
+                self.offer = block
                     .exit_code
-                    .and_then(|code| correct_line(&block.command, code, &self.command_names));
+                    .and_then(|code| Offer::after(&block.command, code, &self.command_names));
                 let stored = self.history.command_finished(&block);
                 self.note(stored);
             }
@@ -241,7 +241,7 @@ impl PromptController {
             remote_home: context.home.as_deref().filter(|_| remote).map(PathBuf::from),
             completion_pending: false,
             pending_import,
-            correction: self.correction.take(),
+            offer: self.offer.take(),
             checked_paths: RefCell::new(HashMap::new()),
         }));
     }

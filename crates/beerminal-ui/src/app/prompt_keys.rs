@@ -21,13 +21,13 @@ impl PromptController {
         session: &dyn TerminalSession,
         modes: TerminalModes,
     ) -> Result<bool, SessionError> {
-        // The fix for the last typo is offered once: any other key dismisses it.
-        let correction = editing.correction.take();
+        // What the last command suggested is offered once: any other key dismisses it.
+        let offer = editing.offer.take();
         if is_plain_tab(press) && self.complete(editing) {
             return Ok(true);
         }
-        if let Some(fixed) = correction.filter(|_| accepts_correction(editing, press)) {
-            editing.editor.insert(&fixed);
+        if let Some(offer) = offer.filter(|_| accepts_offer(editing, press)) {
+            editing.editor.insert(offer.line());
             return Ok(true);
         }
         if accepts_suggestion(press) && editing.editor.suggestion(self.history.list()).is_none() {
@@ -93,9 +93,8 @@ pub(crate) fn send_to_shell(
     session.write_input(bytes)
 }
 
-/// The bytes that run `text`: the shell receives it as a paste followed by Enter.
-/// Whether `press` takes the offered correction: moving right on an empty line.
-fn accepts_correction(editing: &Editing, press: &KeyPress) -> bool {
+/// Whether `press` takes what is offered: moving right on an empty line.
+fn accepts_offer(editing: &Editing, press: &KeyPress) -> bool {
     editing.editor.buffer().text().is_empty() && accepts_suggestion(press)
 }
 
@@ -104,6 +103,7 @@ fn accepts_suggestion(press: &KeyPress) -> bool {
     matches!(editor_command(press), Some(EditorCommand::Right | EditorCommand::LineEnd))
 }
 
+/// The bytes that run `text`: the shell receives it as a paste followed by Enter.
 fn submission(text: &str, modes: TerminalModes) -> Vec<u8> {
     let mut bytes =
         if text.is_empty() { Vec::new() } else { encode_paste(text, modes.bracketed_paste) };

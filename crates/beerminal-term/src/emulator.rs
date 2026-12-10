@@ -52,6 +52,8 @@ pub(crate) struct Emulator {
     /// Lines pushed into history since the session started.
     scrolled: i64,
     scrollback_lines: usize,
+    /// Leave an empty row before and after the output of each command.
+    block_spacing: bool,
     started: Instant,
 }
 
@@ -59,6 +61,7 @@ impl Emulator {
     pub(crate) fn new(
         size: GridSize,
         scrollback_lines: usize,
+        block_spacing: bool,
         nonce: Option<SessionNonce>,
         listener: SessionListener,
     ) -> Self {
@@ -80,6 +83,7 @@ impl Emulator {
             remotes_opened: 0,
             scrolled: 0,
             scrollback_lines,
+            block_spacing,
             started: Instant::now(),
         }
     }
@@ -251,13 +255,26 @@ impl Emulator {
     }
 
     fn handle_mark(&mut self, payload: &[u8]) {
-        let line = StreamLine(self.scrolled + i64::from(self.term.grid().cursor.point.line.0));
-        let at = self.started.elapsed();
-        let local = self.nonce.as_ref().and_then(|nonce| parse_mark(payload, nonce));
-        let events = match local {
-            Some(mark) => self.handle_local(mark, line, at),
-            None => self.handle_remote(payload, line, at),
+        let Some((origin, mark)) = self.identify(payload) else {
+            return;
         };
+        let spaced = self.block_spacing && !self.in_alternate_screen();
+        if spaced && matches!(mark, ShellMark::CommandStart { .. }) {
+            // An empty row between the command line and what it prints.
+            self.advance(b"\r\n");
+        }
+        let closes_output =
+            spaced && matches!(mark, ShellMark::CommandEnd { .. }) && self.printed_whole_lines();
+        let line = self.cursor_line();
+        let at = self.started.elapsed();
+        let events = match origin {
+            None => self.handle_local(mark, line, at),
+            Some(remote) => self.handle_remote(remote, mark, line, at),
+        };
+        if closes_output {
+            // And another between the output and the next prompt.
+            self.advance(b"\n");
+        }
         // Without history there is nothing to anchor positions to.
         if self.scrollback_lines == 0 || self.in_alternate_screen() {
             self.invalidate_positions();
@@ -265,6 +282,36 @@ impl Emulator {
         for event in events {
             self.term_listener.notify_shell(event);
         }
+    }
+
+    /// Whose mark `payload` is: the local shell's (`None`) or that of the
+    /// open remote shell at the given position. Marks signed by nobody known
+    /// are dropped.
+    fn identify(&self, payload: &[u8]) -> Option<(Option<usize>, ShellMark)> {
+        if let Some(mark) = self.nonce.as_ref().and_then(|nonce| parse_mark(payload, nonce)) {
+            return Some((None, mark));
+        }
+        self.remotes.iter().enumerate().find_map(|(index, remote)| {
+            parse_mark(payload, &remote.nonce).map(|mark| (Some(index), mark))
+        })
+    }
+
+    fn cursor_line(&self) -> StreamLine {
+        StreamLine(self.scrolled + i64::from(self.term.grid().cursor.point.line.0))
+    }
+
+    /// Whether the command running printed something and left the cursor at
+    /// the start of a line. Otherwise no row is added after it: there is
+    /// nothing to set apart, or the shell is about to end the line itself.
+    fn printed_whole_lines(&self) -> bool {
+        let output_start = self
+            .trackers()
+            .filter_map(BlockTracker::last)
+            .filter(|block| block.exit_code.is_none())
+            .filter_map(|block| block.extent.map(|extent| extent.output_start))
+            .max();
+        let at_line_start = self.term.grid().cursor.point.column.0 == 0;
+        at_line_start && output_start.is_some_and(|start| self.cursor_line() > start)
     }
 
     fn handle_local(&mut self, mark: ShellMark, line: StreamLine, at: Duration) -> Vec<ShellEvent> {
@@ -280,14 +327,15 @@ impl Emulator {
         events
     }
 
-    /// Handles a mark that is not the local shell's: it is accepted only if
-    /// it carries the secret of one of the open remote shells.
-    fn handle_remote(&mut self, payload: &[u8], line: StreamLine, at: Duration) -> Vec<ShellEvent> {
-        let Some((remote, mark)) = self
-            .remotes
-            .iter_mut()
-            .find_map(|remote| parse_mark(payload, &remote.nonce).map(|mark| (remote, mark)))
-        else {
+    /// Handles a mark of the open remote shell at position `index`.
+    fn handle_remote(
+        &mut self,
+        index: usize,
+        mark: ShellMark,
+        line: StreamLine,
+        at: Duration,
+    ) -> Vec<ShellEvent> {
+        let Some(remote) = self.remotes.get_mut(index) else {
             return Vec::new();
         };
         let mark = match mark {

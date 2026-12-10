@@ -39,14 +39,18 @@ La variable de entorno `BEERMINAL_CONFIG_DIR` cambia la carpeta de configuració
 ```toml
 [font]
 family = "Menlo"        # nombre de la fuente
-size = 13               # de 6 a 72
+size = 14               # de 6 a 72
 
 [window]
-padding = 6             # margen alrededor del texto, de 0 a 64
+padding = 8             # margen alrededor del texto, de 0 a 64
 
 [scrollback]
 lines = 5000            # hasta 100000; se aplica a las sesiones nuevas. Cada línea ocupa
                         # memoria según el ancho de la ventana (ver abajo)
+
+[blocks]
+spacing = true          # una línea en blanco entre el comando y su salida, y otra antes del
+                        # siguiente prompt; se aplica a las sesiones nuevas
 
 [theme]
 name = "beerminal-dark" # tema fijo
@@ -261,6 +265,13 @@ Cuando un comando falla aparece `✗ código N · ⌘I: explicar con IA`. Al pul
   muestra en gris y pregunta «¿Querías decir…?» en la última línea: `→` la acepta, cualquier otra
   tecla la descarta. También en los servidores, con los comandos de su shell. Entre candidatos igual
   de cercanos gana el que tiene las mismas letras en otro orden. No se usa IA ni se ejecuta nada.
+- Después de un `mkdir` con una sola carpeta que ha ido bien, el siguiente prompt ofrece en gris
+  `cd` a esa carpeta, escrita tal como la escribiste: `→` lo acepta (no lo ejecuta), cualquier otra
+  tecla lo descarta. No se ofrece si la línea tenía algo más que ese comando (`&&`, `;`, `$…`).
+- Con `blocks.spacing` la salida de cada comando queda separada por una línea en blanco arriba y
+  otra abajo. Las pone Beerminal, no la shell: necesita la integración, vale igual en los
+  servidores, y un comando que no imprime nada deja una sola línea. Si tu prompt ya añade la suya
+  (`add_newline` de Starship), desactiva una de las dos.
 - Cuando un programa hace sonar la campana suena la alerta de macOS (`bell.sound = false` la
   silencia); si la ventana está en segundo plano, el icono del Dock pide atención, y si es otra
   pestaña, se marca con `•`.

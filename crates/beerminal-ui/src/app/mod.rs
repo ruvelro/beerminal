@@ -19,6 +19,7 @@ mod paste;
 mod prompt;
 mod prompt_complete;
 mod prompt_keys;
+mod prompt_offer;
 #[cfg(test)]
 mod prompt_tests;
 mod prompt_view;

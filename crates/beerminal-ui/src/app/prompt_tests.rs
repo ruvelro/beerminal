@@ -80,6 +80,7 @@ impl Harness {
         };
         let options = SessionOptions {
             scrollback_lines: 500,
+            block_spacing: false,
             palette: Palette::default_dark(),
             integration: Some(IntegrationPaths {
                 directory: home.join("integration"),
@@ -620,6 +621,27 @@ fn a_mistyped_command_is_offered_fixed_at_the_next_prompt() {
     harness.type_text("x");
     harness.named(NamedKey::Backspace, Modifiers::NONE);
     assert_eq!(harness.cursor_row(true), "listo>", "typing anything dismisses the offer");
+}
+
+#[test]
+fn after_making_a_directory_going_into_it_is_offered() {
+    let Some(mut harness) = Harness::new("followup", "") else {
+        return;
+    };
+    harness.run("mkdir 'mis fotos'");
+    assert_eq!(harness.cursor_row(true), "listo> cd 'mis fotos'", "offered as a suggestion");
+    assert!(!harness.screen().contains("¿Querías decir"), "it fixes nothing");
+    assert_eq!(harness.prompt.line(), Some(""), "nothing is typed for the user");
+
+    harness.named(NamedKey::Right, Modifiers::NONE);
+    assert_eq!(harness.prompt.line(), Some("cd 'mis fotos'"));
+    harness.enter();
+    assert_eq!(harness.session.last_block().unwrap().exit_code, Some(0));
+    assert_eq!(harness.cursor_row(true), "listo>", "offered once");
+
+    harness.run("mkdir 'mis fotos'");
+    harness.run("mkdir 'mis fotos'");
+    assert_eq!(harness.cursor_row(true), "listo>", "it failed: there is nothing new to enter");
 }
 
 #[test]

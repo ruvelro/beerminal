@@ -55,7 +55,7 @@ fn numbers_are_typed_and_checked() {
     let config = Config::default();
     let mut panel = at("font.size");
     assert_eq!(named(&mut panel, NamedKey::Enter, &config), SettingsAction::Stay);
-    assert!(panel.lines(&config).iter().any(|line| line.text.ends_with("13▏")));
+    assert!(panel.lines(&config).iter().any(|line| line.text.ends_with("14▏")));
     named(&mut panel, NamedKey::Backspace, &config);
     panel.insert("4,5");
     let action = named(&mut panel, NamedKey::Enter, &config);

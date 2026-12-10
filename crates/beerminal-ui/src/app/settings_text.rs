@@ -40,6 +40,7 @@ pub(super) fn label(key: &str) -> &'static str {
         "theme.dark" => "Tema: en modo oscuro",
         "theme.light" => "Tema: en modo claro",
         "scrollback.lines" => "Historial de pantalla: líneas",
+        "blocks.spacing" => "Comandos: líneas en blanco entre bloques",
         "paste.confirm" => "Pegado: confirmar si es arriesgado",
         "bell.sound" => "Campana: sonido",
         "tabs.always_show_bar" => "Pestañas: mostrar siempre la barra",

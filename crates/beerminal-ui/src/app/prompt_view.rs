@@ -10,6 +10,7 @@ use super::messages::{correction_hint, SEARCH_HINT, SEARCH_TITLE};
 use super::prompt::{InputMode, PromptController};
 use super::prompt_complete::menu_lines;
 use super::prompt_keys::unix_now;
+use super::prompt_offer::Offer;
 
 impl PromptController {
     /// Draws the edited line, and the search panel if open, over `snapshot`.
@@ -30,15 +31,15 @@ impl PromptController {
             checked_paths: &editing.checked_paths,
         };
         let tokens = highlight(buffer.text(), &lookup);
-        let correction = editing.correction.as_deref().filter(|_| buffer.text().is_empty());
-        let from_history = editing.editor.suggestion(history).or(correction);
+        let offer = editing.offer.as_ref().filter(|_| buffer.text().is_empty());
+        let from_history = editing.editor.suggestion(history).or(offer.map(Offer::line));
         let completion =
             if from_history.is_none() { self.inline_completion(editing) } else { None };
         let suggestion = from_history.or(completion.as_deref());
         let (chars, cursor) = styled_line(buffer.text(), buffer.cursor(), &tokens, suggestion);
         overlay_editor(snapshot, &chars, cursor);
 
-        if let Some(fixed) = correction {
+        if let Some(fixed) = offer.and_then(Offer::correction) {
             // Said in words too: dimmed text alone looks like any other suggestion.
             let text = correction_hint(fixed);
             overlay_panel(
