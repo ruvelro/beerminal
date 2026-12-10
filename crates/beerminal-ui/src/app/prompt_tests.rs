@@ -543,6 +543,9 @@ fn each_server_has_its_own_history_and_local_files_are_not_offered_there() {
     // Tab is left to the remote shell's own completion.
     harness.type_text("cat archivo-l");
     assert_eq!(harness.named(NamedKey::Tab, Modifiers::NONE), KeyResult::SentToShell);
+    // Let the server finish answering what was asked while typing: an
+    // interruption in the middle of an answer leaves stray text on its line.
+    harness.settle();
     harness.session.write_input(vec![0x03]).unwrap();
     harness.wait_for_prompt();
 
