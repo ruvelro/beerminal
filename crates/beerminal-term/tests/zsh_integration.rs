@@ -35,6 +35,9 @@ impl Sandbox {
         for (name, contents) in integration_files() {
             fs::write(dir.join("integration").join(name), contents).unwrap();
         }
+        // A short prompt: the default one names the machine, and a long name
+        // wraps the command line, which moves every row the tests count.
+        fs::write(dir.join(".zshrc"), "PS1='listo> '\n").unwrap();
         Self(dir)
     }
 
