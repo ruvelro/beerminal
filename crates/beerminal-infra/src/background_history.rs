@@ -257,11 +257,16 @@ mod tests {
     #[test]
     fn a_failed_write_is_reported_with_the_next_one() {
         let mut history = BackgroundHistory::start(Failing).unwrap();
-        // The first write cannot know yet; asking something waits for it.
-        let _ = history.insert(&host(), &entry("make", 1));
+        // The failed write may be known already when `insert` returns, or
+        // only later; asking something waits until it has been tried.
+        let first = history.insert(&host(), &entry("make", 1)).map(|_| ());
         history.recent(&host(), 1).unwrap();
-        let error = history.delete_command(&host(), "x").unwrap_err();
-        assert!(error.to_string().contains("disk full"), "{error}");
+        let second = history.delete_command(&host(), "x");
+        let reported: Vec<HistoryError> =
+            [first, second].into_iter().filter_map(Result::err).collect();
+        assert_eq!(reported.len(), 1, "told once: {reported:?}");
+        assert!(reported[0].to_string().contains("disk full"), "{reported:?}");
+        history.recent(&host(), 1).unwrap();
         history.delete_command(&host(), "x").unwrap();
     }
 }
