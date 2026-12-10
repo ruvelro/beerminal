@@ -265,9 +265,16 @@ Cuando un comando falla aparece `✗ código N · ⌘I: explicar con IA`. Al pul
   muestra en gris y pregunta «¿Querías decir…?» en la última línea: `→` la acepta, cualquier otra
   tecla la descarta. También en los servidores, con los comandos de su shell. Entre candidatos igual
   de cercanos gana el que tiene las mismas letras en otro orden. No se usa IA ni se ejecuta nada.
-- Después de un `mkdir` con una sola carpeta que ha ido bien, el siguiente prompt ofrece en gris
-  `cd` a esa carpeta, escrita tal como la escribiste: `→` lo acepta (no lo ejecuta), cualquier otra
-  tecla lo descarta. No se ofrece si la línea tenía algo más que ese comando (`&&`, `;`, `$…`).
+- Cuando un comando sencillo termina bien, el siguiente prompt ofrece en gris el paso que suele
+  venir después: `→` lo escribe en la línea (no lo ejecuta), cualquier otra tecla lo descarta.
+  - `mkdir carpeta`, `git init carpeta`, `cargo new carpeta` → `cd carpeta`
+  - `git clone url [carpeta]` → `cd` a la carpeta creada
+  - `git add …` → `git commit`, y `git commit …` → `git push` (no tras `--amend`)
+  - `python3 -m venv .venv` → `source .venv/bin/activate`
+  - `chmod +x archivo` → `./archivo`
+
+  Los nombres se repiten tal como los escribiste, con sus comillas. No se ofrece nada si la línea
+  tenía algo más que ese comando (`&&`, `;`, `|`, `$…`) o una opción que Beerminal no conoce.
 - Con `blocks.spacing` la salida de cada comando queda separada por una línea en blanco arriba y
   otra abajo. Las pone Beerminal, no la shell: necesita la integración, vale igual en los
   servidores, y un comando que no imprime nada deja una sola línea. Si tu prompt ya añade la suya

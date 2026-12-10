@@ -513,10 +513,12 @@ Cada hito termina con algo usable y con las mediciones del apartado 2 repetidas.
 - **Erratas (M7):** si un comando termina con «orden no encontrada» (127) y hay un único comando
   conocido a una o dos erratas, se ofrece corregido como sugerencia en el siguiente prompt; lo
   mismo con subcomandos de las órdenes con firma conocida (`git stauts`). Nunca se ejecuta solo.
-- **Siguiente paso (añadido):** tras un `mkdir` de una sola carpeta que termina bien se ofrece
-  `cd` a ella en el siguiente prompt, por el mismo camino que las erratas y sin panel. La línea se
-  analiza sin interpretarla: con cualquier metacarácter sin comillas no se ofrece nada, y el nombre
-  se repite literal, con sus comillas.
+- **Siguiente paso (añadido):** tras un comando sencillo que termina bien se ofrece el paso
+  habitual en el siguiente prompt, por el mismo camino que las erratas y sin panel: `cd` tras
+  `mkdir`, `git clone`, `git init` y `cargo new`; `git commit` tras `git add`; `git push` tras
+  `git commit`; activar el entorno tras `python -m venv`; ejecutar tras `chmod +x`. La línea se
+  parte en palabras sin interpretarla: con un metacarácter sin comillas o una opción desconocida
+  no se ofrece nada, y los nombres se repiten literales, con sus comillas.
 - **Aire entre bloques (añadido):** `blocks.spacing` (activo por defecto) deja una fila vacía
   entre el comando y su salida y otra antes del prompt. La inserta el emulador al ver las marcas
   `command-start` y `command-end`, no la shell, así vale para zsh, bash y servidores sin tocar sus
