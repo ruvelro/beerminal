@@ -9,8 +9,6 @@ pub(crate) const WINDOW_TITLE: &str = "🍺 Beerminal";
 /// Shown for a tab that has no title and no known directory.
 pub(crate) const UNTITLED_TAB: &str = "terminal";
 pub(crate) const SPLIT_NO_ROOM: &str = "No cabe otro panel: agranda la ventana o cierra uno (⌘W)";
-pub(crate) const SPLIT_OTHER_DIRECTION: &str =
-    "Los paneles de una pestaña van todos en la misma dirección";
 
 pub(crate) fn paste_confirmation(risk: PasteRisk) -> String {
     let what = match (risk.lines, risk.has_control_characters) {

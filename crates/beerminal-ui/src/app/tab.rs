@@ -11,7 +11,6 @@ use beerminal_core::ports::{
 };
 use beerminal_core::screen::{
     overlay_notice, overlay_panel, CellPixels, GridPoint, GridSize, PanelLine, ScreenSnapshot,
-    SplitDirection,
 };
 use beerminal_core::shell::{ShellContext, ShellScope};
 use beerminal_core::theme::{paint_block_cursor, Palette};
@@ -46,8 +45,6 @@ pub(crate) struct Tab {
     pub(super) id: TabId,
     /// The tab of the bar this terminal is a pane of.
     pub(super) group: TabGroup,
-    /// How the panes of its tab share the window.
-    pub(super) direction: SplitDirection,
     /// The size its session was last told.
     pub(super) grid: GridSize,
     /// When it last got the keyboard, as a count that only grows.
@@ -195,7 +192,6 @@ impl TabFactory {
         Ok(Tab {
             id,
             group: TabGroup(id.0),
-            direction: SplitDirection::default(),
             grid: request.grid,
             focused_at: 0,
             session,

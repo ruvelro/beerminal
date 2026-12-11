@@ -147,10 +147,12 @@ impl Running {
                 return Ok(true);
             }
             let next = self.successor();
-            self.tab = self.others.remove(next);
+            let closed = std::mem::replace(&mut self.tab, self.others.remove(next));
             self.position = next;
+            self.pane_closed(closed.group, closed.id);
         } else if let Some(index) = self.others.iter().position(|tab| tab.id == id) {
-            self.others.remove(index);
+            let closed = self.others.remove(index);
+            self.pane_closed(closed.group, closed.id);
             if index < self.position {
                 self.position -= 1;
             }

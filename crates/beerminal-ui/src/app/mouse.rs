@@ -31,14 +31,16 @@ pub(crate) struct MouseState {
     /// The pointer is over the status bar, at this column.
     pub(super) footer_column: Option<u16>,
     /// The pointer is over another pane of the tab, or the line between two.
-    other_pane: Option<PaneHit>,
+    pub(super) other_pane: Option<PaneHit>,
+    /// The line between panes being dragged.
+    dragging: Option<usize>,
     /// The link under the pointer, as last drawn: its row and columns.
     pub(super) link: Option<(u16, Range<usize>)>,
     /// While a selection is dragged past the top or bottom edge: how many
     /// lines to scroll at a time (positive towards older content) and when.
     pub(super) autoscroll: Option<(i32, Instant)>,
-    /// The pointer is drawn as a hand.
-    pub(super) hand: bool,
+    /// How the pointer is drawn.
+    pub(super) icon: winit::window::CursorIcon,
 }
 
 impl Running {
@@ -80,14 +82,15 @@ impl Running {
         self.mouse.bar_column = None;
         self.mouse.footer_column = None;
         self.mouse.other_pane = None;
-        if self.footer_visible() && point.row + 1 >= window.rows && !self.mouse.selecting {
+        let held = self.mouse.selecting || self.mouse.dragging.is_some();
+        if self.footer_visible() && point.row + 1 >= window.rows && !held {
             self.mouse.footer_column = Some(point.col);
             self.mouse.position = None;
             return Ok(());
         }
         if self.bar_visible() {
             // A selection being dragged keeps going when it reaches the bar.
-            if point.row == 0 && !self.mouse.selecting {
+            if point.row == 0 && !held {
                 self.mouse.bar_column = Some(point.col);
                 self.mouse.position = None;
                 return Ok(());
@@ -96,6 +99,9 @@ impl Running {
         }
         // A selection dragged onto the status bar stays on the last row.
         point.row = point.row.min(self.grid.rows.saturating_sub(1));
+        if let Some(divider) = self.mouse.dragging {
+            return self.drag_divider(divider, point);
+        }
         let point = match self.pane_at(point, self.mouse.selecting) {
             PaneHit::Focused(point) => point,
             elsewhere => {
@@ -142,14 +148,24 @@ impl Running {
                 _ => Ok(()),
             };
         }
+        if self.mouse.dragging.is_some() {
+            if state == ElementState::Released {
+                self.mouse.dragging = None;
+            }
+            return Ok(());
+        }
         if let Some(hit) = self.mouse.other_pane {
-            // A click on another pane only gives it the keyboard.
-            return match (hit, button, state) {
+            match (hit, button, state) {
+                // A click on another pane only gives it the keyboard.
                 (PaneHit::Other(id), MouseButton::Left, ElementState::Pressed) => {
-                    self.focus_pane(id)
+                    self.focus_pane(id)?;
                 }
-                _ => Ok(()),
-            };
+                (PaneHit::Divider(line, _), MouseButton::Left, ElementState::Pressed) => {
+                    self.mouse.dragging = Some(line);
+                }
+                _ => {}
+            }
+            return Ok(());
         }
         self.terminal_button(state, button)
     }
@@ -215,6 +231,11 @@ impl Running {
 
     /// Scrolls by whole lines; positive is towards older content.
     fn wheel_lines(&mut self, lines: i32) -> Result<(), UiError> {
+        if let Some(PaneHit::Other(pane)) = self.mouse.other_pane {
+            // The pane under the pointer, without taking the keyboard there.
+            self.scroll_pane(pane, lines);
+            return Ok(());
+        }
         if self.reports_mouse() {
             let Some((point, _)) = self.mouse.position else {
                 return Ok(());

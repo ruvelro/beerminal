@@ -2,28 +2,14 @@
 
 use std::path::PathBuf;
 
-use crate::screen::SplitDirection;
+use crate::screen::PaneTree;
 
-/// A tab as it is remembered: where each of its panes was.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SavedTab {
-    /// The directory of each pane, in the order they are laid out.
-    pub directories: Vec<PathBuf>,
-    /// How the panes shared the window; of no consequence with one.
-    pub direction: SplitDirection,
-}
-
-impl SavedTab {
-    /// A tab with a single terminal.
-    #[must_use]
-    pub fn single(directory: PathBuf) -> Self {
-        Self { directories: vec![directory], direction: SplitDirection::default() }
-    }
-}
+/// A tab as it is remembered: the directory of each of its panes, split
+/// as they were.
+pub type SavedTab = PaneTree<PathBuf>;
 
 pub trait WindowStateStore {
-    /// The tabs open when the window was last closed, left to right, each
-    /// with a directory at least. Empty if nothing was saved or it cannot
+    /// The tabs open when the window was last closed, left to right. Empty if nothing was saved or it cannot
     /// be read.
     fn load(&self) -> Vec<SavedTab>;
 

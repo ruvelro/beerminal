@@ -153,8 +153,8 @@ calcula a partir del fondo y el texto. Si existen `nombre.toml` y `nombre.itermc
 | ⌘+ / ⌘− / ⌘0 | Aumentar, reducir o restablecer el tamaño de letra |
 | ⌘T | Pestaña nueva, en el directorio de la actual |
 | ⌃Tab / ⌃⇧Tab · ⇧⌘] / ⇧⌘[ | Pestaña siguiente / anterior |
-| ⌘D / ⇧⌘D | Dividir la pestaña: otro terminal a la derecha / debajo |
-| ⌘] / ⌘[ | Panel siguiente / anterior (o un clic en él) |
+| ⌘D / ⇧⌘D | Dividir el panel actual: otro terminal a su derecha / debajo |
+| ⌘] / ⌘[ | Panel siguiente / anterior (o un clic en él). La línea entre paneles se arrastra |
 | ⌘1 … ⌘9 | Ir a la pestaña con ese número (también con clic en la barra) |
 | ⌘W | Cerrar la pestaña (o el panel con el teclado); si es la única, queda una nueva |
 | Clic en `+` / en `×` / botón central | Pestaña nueva / cerrar esa pestaña |

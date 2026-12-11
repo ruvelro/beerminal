@@ -8,7 +8,9 @@ use beerminal_core::ports::{
     AiAccounts, AiProvider, Clipboard, Notifier, RemoteHostStore, ScrollRequest, SecretStore,
     Settings, SettingsSource, UrlOpener, WindowStateStore,
 };
-use beerminal_core::screen::{CellPixels, GridPoint, GridSize, ScreenSnapshot, StatusBar, TabBar};
+use beerminal_core::screen::{
+    CellPixels, GridPoint, GridSize, PaneTree, ScreenSnapshot, StatusBar, TabBar,
+};
 use beerminal_core::theme::{Appearance, Palette, Theme};
 use winit::dpi::LogicalSize;
 use winit::event_loop::{ActiveEventLoop, EventLoopProxy};
@@ -21,7 +23,7 @@ use super::palette::PaletteState;
 use super::prompt_keys::send_to_shell;
 use super::settings_panel::SettingsPanel;
 use super::status::StatusHit;
-use super::tab::{Tab, TabFactory, TabRequest};
+use super::tab::{Tab, TabFactory, TabGroup, TabId, TabRequest};
 use super::AppEvent;
 use crate::error::UiError;
 use crate::gpu::Gpu;
@@ -49,6 +51,8 @@ pub(crate) struct Running {
     frame: ScreenSnapshot,
     /// The panes of the shown tab drawn together, when it has several.
     pub(super) body: ScreenSnapshot,
+    /// How each tab with several panes is split.
+    pub(super) layouts: Vec<(TabGroup, PaneTree<TabId>)>,
     /// Counts the times a terminal got the keyboard.
     pub(super) focus_clock: u64,
     pub(super) settings: Settings,
@@ -126,7 +130,6 @@ impl Running {
         let saved = if loaded.config.restore_session { window_state.load() } else { Vec::new() };
         let mut saved_tabs = saved.into_iter();
         let first = saved_tabs.next();
-        let mut first_panes = first.iter().flat_map(|tab| tab.directories.iter().cloned());
 
         let attributes = Window::default_attributes()
             .with_title(WINDOW_TITLE)
@@ -172,7 +175,7 @@ impl Running {
             grid,
             cell,
             ai_provider: ai_provider.clone(),
-            working_directory: first_panes.next(),
+            working_directory: first.as_ref().map(|tab| tab.first_leaf().clone()),
         })?;
         tab.notice = settings_warning(&loaded.warnings).map(Notice::info);
         let mut running = Self {
@@ -185,6 +188,7 @@ impl Running {
             status_second: None,
             frame: ScreenSnapshot::new(grid),
             body: ScreenSnapshot::new(grid),
+            layouts: Vec::new(),
             focus_clock: 0,
             settings: loaded,
             settings_source: settings,
@@ -217,9 +221,9 @@ impl Running {
             on_first_frame,
             gpu,
         };
-        let direction = first.as_ref().map_or_else(Default::default, |tab| tab.direction);
-        let more_panes: Vec<_> = first_panes.collect();
-        running.restore_panes(direction, more_panes)?;
+        if let Some(first) = &first {
+            running.restore_panes(first)?;
+        }
         running.restore_tabs(saved_tabs.collect())?;
         Ok(running)
     }
