@@ -39,8 +39,8 @@ pub struct Config {
     /// Space between the window edge and the grid, in logical points.
     pub padding: f32,
     pub scrollback_lines: usize,
-    /// Leave Google Cloud out of a Starship prompt.
-    pub prompt_hide_gcloud: bool,
+    /// Modules left out of a Starship prompt, by their name there.
+    pub prompt_hidden_modules: Vec<String>,
     /// Empty rows left between a command line and what it prints.
     pub lines_before_output: u16,
     /// Empty rows left between the output of a command and the next prompt.
@@ -95,6 +95,7 @@ impl Config {
     pub const MAX_LINE_HEIGHT: f32 = 2.0;
     pub const MAX_PADDING: f32 = 64.0;
     pub const MAX_BLOCK_SPACING: u16 = 3;
+    pub const MAX_HIDDEN_MODULES: usize = 30;
     pub const MAX_SCROLLBACK_LINES: usize = 100_000;
     pub const MAX_HISTORY_ENTRIES: usize = 1_000_000;
     pub const MAX_NOTIFY_SECONDS: u32 = 86_400;
@@ -121,7 +122,7 @@ impl Default for Config {
             // Each line costs a full row of cells (about 3 KB at 110 columns),
             // per tab: see SPEC section 2.
             scrollback_lines: 5_000,
-            prompt_hide_gcloud: false,
+            prompt_hidden_modules: Vec::new(),
             lines_before_output: 1,
             lines_after_output: 1,
             theme: ThemeName::from_builtin(DEFAULT_DARK_THEME),

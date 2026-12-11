@@ -10,6 +10,8 @@ pub(super) const KEY_HINT: &str =
     "Pega o escribe la clave · Intro: guardarla en el llavero de macOS · Esc: cancelar";
 pub(super) const THEME_HINT: &str =
     "Incluidos: beerminal-dark, beerminal-light, dracula, solarized-dark, o uno de tu carpeta themes";
+pub(super) const MODULES_HINT: &str =
+    "Nombres de módulos de Starship, con comas: gcloud, aws, kubernetes, nodejs, python, docker_context…";
 pub(super) const SAVED: &str = "Guardado en config.toml";
 pub(super) const KEY_SAVED: &str = "Clave guardada en el llavero de macOS";
 pub(super) const SAVING_KEY: &str =
@@ -29,6 +31,7 @@ pub(super) const NOT_A_NUMBER: &str = "Escribe un número";
 pub(super) const EMPTY: &str = "No puede quedar vacío";
 pub(super) const API_KEY_LABEL: &str = "Clave de la API";
 pub(super) const DEFAULT_VALUE: &str = "(por defecto)";
+pub(super) const NO_MODULES: &str = "(ninguno)";
 
 pub(super) const AI_SECTION: &str = "Inteligencia artificial";
 
@@ -76,7 +79,7 @@ pub(super) fn label(key: &str) -> &'static str {
         "shell.program" => "Programa",
         "shell.integration" => "Integración (bloques y códigos)",
         "editor.enabled" => "Editor de línea de Beerminal",
-        "prompt.hide_gcloud" => "Ocultar Google Cloud del prompt (Starship)",
+        "prompt.hide_modules" => "Módulos de Starship ocultos en el prompt",
         "history.redact" => "Ocultar secretos",
         "history.entries" => "Comandos guardados por servidor",
         "ssh.integration" => "Integrar la shell de los servidores (SSH)",

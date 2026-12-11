@@ -738,8 +738,9 @@ Cada hito termina con algo usable y con las mediciones del apartado 2 repetidas.
   y Tab salta a la siguiente. Nuevos: `font.line_height` (1 a 2) y las líneas en blanco antes
   y después de la respuesta por separado (`blocks.lines_before_output`,
   `blocks.lines_after_output`, 0 a 3), que sustituyen a `blocks.spacing`.
-- **Google Cloud fuera del prompt:** `prompt.hide_gcloud` hace que las shells nuevas usen una
-  copia de la configuración de Starship del usuario con el módulo `gcloud` desactivado
+- **Módulos de Starship fuera del prompt:** `prompt.hide_modules` hace que las shells nuevas usen
+  una copia de la configuración de Starship del usuario con esos módulos desactivados; el
+  antiguo `prompt.hide_gcloud` se sigue leyendo
   (`STARSHIP_CONFIG`). El archivo del usuario no se edita; si la copia no puede hacerse con
   seguridad, el prompt queda como estaba.
 - **Importar temas:** soltar sobre la ventana un `.itermcolors` o un `.toml` de tema lo valida,
