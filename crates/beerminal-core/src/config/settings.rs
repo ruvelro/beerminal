@@ -39,6 +39,8 @@ pub struct Config {
     /// Space between the window edge and the grid, in logical points.
     pub padding: f32,
     pub scrollback_lines: usize,
+    /// Leave Google Cloud out of a Starship prompt.
+    pub prompt_hide_gcloud: bool,
     /// Empty rows left between a command line and what it prints.
     pub lines_before_output: u16,
     /// Empty rows left between the output of a command and the next prompt.
@@ -119,6 +121,7 @@ impl Default for Config {
             // Each line costs a full row of cells (about 3 KB at 110 columns),
             // per tab: see SPEC section 2.
             scrollback_lines: 5_000,
+            prompt_hide_gcloud: false,
             lines_before_output: 1,
             lines_after_output: 1,
             theme: ThemeName::from_builtin(DEFAULT_DARK_THEME),

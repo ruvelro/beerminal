@@ -64,7 +64,7 @@ mod tests {
         snapshot.cursor =
             Some(Cursor { point: GridPoint { col: 1, row: 1 }, shape: CursorShape::Block });
         snapshot.block_spans =
-            vec![BlockSpan { first_row: 0, last_row: 1, status: BlockStatus::Failed }];
+            vec![BlockSpan { first_row: 0, last_row: 1, col: 0, status: BlockStatus::Failed }];
         let header = vec![Cell { ch: 'T', ..Cell::BLANK }; 4];
         let mut frame = ScreenSnapshot::new(GridSize::new(2, 1));
         snapshot.framed(Some(&header), None, &mut frame);

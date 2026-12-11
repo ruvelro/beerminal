@@ -4,6 +4,7 @@ use beerminal_core::keys::{
     app_command, encode_key, AppCommand, Key, KeyPress, Modifiers, NamedKey,
 };
 use beerminal_core::ports::ScrollRequest;
+use beerminal_core::screen::SplitDirection;
 use winit::event::{ElementState, KeyEvent};
 use winit::platform::modifier_supplement::KeyEventExtModifierSupplement;
 
@@ -76,6 +77,10 @@ impl Running {
             AppCommand::Settings => self.toggle_settings(),
             AppCommand::NextTab => self.cycle_tab(1)?,
             AppCommand::PreviousTab => self.cycle_tab(-1)?,
+            AppCommand::SplitRight => self.split(SplitDirection::SideBySide)?,
+            AppCommand::SplitDown => self.split(SplitDirection::Stacked)?,
+            AppCommand::NextPane => self.cycle_pane(1)?,
+            AppCommand::PreviousPane => self.cycle_pane(-1)?,
             AppCommand::SelectTab(number) => self.select_tab(usize::from(number) - 1)?,
         }
         Ok(false)

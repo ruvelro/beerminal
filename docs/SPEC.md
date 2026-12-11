@@ -1,6 +1,6 @@
 # 🍺 Beerminal — Especificación v0.1
 
-Estado: **M0 a M7 implementados**, salvo los paneles divididos de M7 (aplazados).
+Estado: **M0 a M7 implementados**.
 
 ## 1. Objetivo
 
@@ -389,7 +389,7 @@ Cada hito termina con algo usable y con las mediciones del apartado 2 repetidas.
 | M4 | Autocompletado con Tab | Comandos, rutas, git y hosts SSH se completan |
 | M5 | Integración bash, SSH, historial por servidor | Historial separado por servidor; Tab funciona en remoto |
 | M6 | Diagnóstico de errores con IA | Comando propuesto y parche con deshacer, en local |
-| M7 | Pestañas, paneles, búsqueda, paleta, notificaciones, erratas, snippets, restauración | Todo menos los paneles divididos |
+| M7 | Pestañas, paneles, búsqueda, paleta, notificaciones, erratas, snippets, restauración | Todo |
 
 ## 9 bis. Desviaciones respecto a esta especificación
 
@@ -505,9 +505,17 @@ Cada hito termina con algo usable y con las mediciones del apartado 2 repetidas.
   actual. Las pestañas en segundo plano no se dibujan; se marcan con `•` cuando termina un comando,
   suena la campana o un servidor pregunta algo. El historial que otra pestaña añade se ve al
   cambiar de servidor o al abrir otra pestaña, no al instante.
-- **Paneles divididos (M7): aplazados.** El renderizador dibuja una sola rejilla; dividir la
-  ventana exige un árbol de paneles con foco, ratón y redimensionado propios. Es el único punto
-  de M7 sin hacer.
+- **Paneles divididos (M7):** `⌘D` abre otro terminal a la derecha del actual y `⇧⌘D` debajo,
+  en la misma pestaña y directorio; `⌘]` y `⌘[` pasan el teclado de uno a otro, igual que un
+  clic, y `⌘W` cierra el que lo tiene. Los paneles de una pestaña van todos en la misma
+  dirección y se reparten el espacio a partes iguales, con una línea de una celda entre ellos;
+  no hay paneles dentro de paneles ni tamaños a medida. No se dibuja nada nuevo: cada panel es
+  una sesión con su rejilla, y la ventana las compone en la única rejilla que ya pintaba
+  (`screen::panes`). El panel sin teclado se ve atenuado y sin cursor; la marca de cada bloque
+  va en el margen izquierdo o sobre la línea que separa su panel. La paleta, los ajustes, la
+  búsqueda y los avisos aparecen en el panel con el teclado. Un panel necesita 20 columnas y 4
+  filas: si no caben, se dice y no se divide. Al salir se guardan los paneles de cada pestaña
+  y su dirección. La rueda mueve siempre el panel con el teclado.
 - **Búsqueda (M7):** `⌘F` busca texto literal en la salida y el historial de pantalla; distingue
   mayúsculas solo si se escriben. La coincidencia queda seleccionada (se copia con `⌘C`).
 - **Erratas (M7):** si un comando termina con «orden no encontrada» (127) y hay un único comando
@@ -729,6 +737,10 @@ Cada hito termina con algo usable y con las mediciones del apartado 2 repetidas.
   y Tab salta a la siguiente. Nuevos: `font.line_height` (1 a 2) y las líneas en blanco antes
   y después de la respuesta por separado (`blocks.lines_before_output`,
   `blocks.lines_after_output`, 0 a 3), que sustituyen a `blocks.spacing`.
+- **Google Cloud fuera del prompt:** `prompt.hide_gcloud` hace que las shells nuevas usen una
+  copia de la configuración de Starship del usuario con el módulo `gcloud` desactivado
+  (`STARSHIP_CONFIG`). El archivo del usuario no se edita; si la copia no puede hacerse con
+  seguridad, el prompt queda como estaba.
 - **Icono:** una jarra de cerveza con un prompt en el cristal, dibujada con formas en
   `script/icon.swift`. `script/icon` genera `assets/Beerminal.icns`, que se guarda en el
   repositorio y `script/bundle` copia a la aplicación.

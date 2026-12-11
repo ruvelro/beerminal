@@ -1,22 +1,30 @@
 //! Opening, closing and switching tabs, and routing events to them.
 
 use beerminal_core::ports::SessionEvent;
-use beerminal_core::screen::{sanitize_title, TabBarHit, TabLabel};
+use beerminal_core::screen::{sanitize_title, GridSize, TabBarHit, TabLabel};
 use beerminal_core::shell::ShellEvent;
 
 use super::mouse::MouseState;
 use super::running::Running;
-use super::tab::{Tab, TabId, TabRequest};
+use super::tab::{Tab, TabGroup, TabId, TabRequest};
 use crate::error::UiError;
 
 impl Running {
     /// Whether the row of tabs is shown: only when there is a choice.
     pub(super) fn bar_visible(&self) -> bool {
-        self.settings.config.tab_bar_always || !self.others.is_empty()
+        self.settings.config.tab_bar_always || self.tab_count() > 1
     }
 
+    /// How many tabs the bar has; one with several panes counts once.
     pub(super) fn tab_count(&self) -> usize {
-        self.others.len() + 1
+        self.groups().len()
+    }
+
+    /// The tabs of the bar, left to right.
+    pub(super) fn groups(&self) -> Vec<TabGroup> {
+        let mut groups: Vec<TabGroup> = self.ordered_tabs().map(|tab| tab.group).collect();
+        groups.dedup();
+        groups
     }
 
     /// Every tab, in no particular order.
@@ -24,20 +32,32 @@ impl Running {
         std::iter::once(&mut self.tab).chain(self.others.iter_mut())
     }
 
-    /// The tabs as the bar shows them, left to right.
+    /// Every terminal, left to right: the panes of a tab are together.
     pub(super) fn ordered_tabs(&self) -> impl Iterator<Item = &Tab> {
         let (before, after) = self.others.split_at(self.position.min(self.others.len()));
         before.iter().chain(std::iter::once(&self.tab)).chain(after)
     }
 
     pub(super) fn tab_labels(&self) -> Vec<TabLabel> {
-        self.ordered_tabs()
-            .map(|tab| TabLabel {
-                title: tab.label(),
-                active: tab.id == self.tab.id,
-                attention: tab.attention,
-            })
-            .collect()
+        // A tab with panes is named after the one that last had the keyboard.
+        let mut shown: Vec<(&Tab, bool)> = Vec::new();
+        for tab in self.ordered_tabs() {
+            match shown.last_mut() {
+                Some((named, attention)) if named.group == tab.group => {
+                    *attention |= tab.attention;
+                    if tab.focused_at > named.focused_at {
+                        *named = tab;
+                    }
+                }
+                _ => shown.push((tab, tab.attention)),
+            }
+        }
+        let label = |(tab, attention): (&Tab, bool)| TabLabel {
+            title: tab.label(),
+            active: tab.group == self.tab.group,
+            attention,
+        };
+        shown.into_iter().map(label).collect()
     }
 
     /// Opens a tab next to the current one, in the same directory, and shows it.
@@ -50,25 +70,57 @@ impl Running {
         &mut self,
         working_directory: Option<std::path::PathBuf>,
     ) -> Result<(), UiError> {
-        let grid = self.terminal_grid();
+        let tab = self.spawn_tab(working_directory, self.terminal_grid())?;
+        self.show_new(tab)
+    }
+
+    /// Starts a terminal of `grid` cells that is not yet anywhere.
+    pub(super) fn spawn_tab(
+        &mut self,
+        working_directory: Option<std::path::PathBuf>,
+        grid: GridSize,
+    ) -> Result<Tab, UiError> {
         let palette = self.palette().clone();
-        let tab = self.tab_factory.open(TabRequest {
+        self.tab_factory.open(TabRequest {
             settings: &self.settings,
             palette: &palette,
             grid,
             cell: self.renderer.layout().cell,
             ai_provider: self.ai_provider.clone(),
             working_directory,
-        })?;
+        })
+    }
+
+    /// Puts `tab` right after the current terminal and gives it the keyboard.
+    pub(super) fn show_new(&mut self, tab: Tab) -> Result<(), UiError> {
         let previous = std::mem::replace(&mut self.tab, tab);
         self.others.insert(self.position.min(self.others.len()), previous);
         self.position += 1;
         self.tab_shown()
     }
 
-    /// Shows the tab at `index`, counting from the left. Unknown ones are ignored.
+    /// Shows the tab at `index` of the bar, counting from the left, with
+    /// the keyboard in the pane that last had it. Unknown ones are ignored.
     pub(super) fn select_tab(&mut self, index: usize) -> Result<(), UiError> {
-        if index == self.position || index >= self.tab_count() {
+        let Some(group) = self.groups().get(index).copied() else {
+            return Ok(());
+        };
+        if group == self.tab.group {
+            return Ok(());
+        }
+        let last_used = self
+            .ordered_tabs()
+            .enumerate()
+            .filter(|(_, tab)| tab.group == group)
+            .max_by_key(|(_, tab)| tab.focused_at)
+            .map(|(place, _)| place);
+        last_used.map_or(Ok(()), |place| self.focus_at(place))
+    }
+
+    /// Gives the keyboard to the terminal at `index`, counting all of them
+    /// from the left. Unknown ones are ignored.
+    pub(super) fn focus_at(&mut self, index: usize) -> Result<(), UiError> {
+        if index == self.position || index > self.others.len() {
             return Ok(());
         }
         let (source, slot) = switch_slots(self.position, index);
@@ -81,8 +133,9 @@ impl Running {
 
     /// Moves `steps` tabs to the right (negative: left), wrapping around.
     pub(super) fn cycle_tab(&mut self, steps: isize) -> Result<(), UiError> {
-        let count = self.tab_count() as isize;
-        let target = (self.position as isize + steps).rem_euclid(count);
+        let groups = self.groups();
+        let current = groups.iter().position(|group| *group == self.tab.group).unwrap_or(0);
+        let target = (current as isize + steps).rem_euclid(groups.len() as isize);
         self.select_tab(target as usize)
     }
 
@@ -93,8 +146,7 @@ impl Running {
             if self.others.is_empty() {
                 return Ok(true);
             }
-            // The tab to the right takes its place; the last one yields to the left.
-            let next = self.position.min(self.others.len() - 1);
+            let next = self.successor();
             self.tab = self.others.remove(next);
             self.position = next;
         } else if let Some(index) = self.others.iter().position(|tab| tab.id == id) {
@@ -128,8 +180,14 @@ impl Running {
         let hit = self.tab_bar.as_ref().and_then(|bar| bar.hit(column));
         match (hit, middle) {
             (Some(TabBarHit::Close(index)), _) | (Some(TabBarHit::Tab(index)), true) => {
-                let id = self.ordered_tabs().nth(index).map(|tab| tab.id);
-                if let Some(id) = id {
+                // With all its panes.
+                let group = self.groups().get(index).copied();
+                let panes: Vec<TabId> = self
+                    .ordered_tabs()
+                    .filter(|tab| Some(tab.group) == group)
+                    .map(|tab| tab.id)
+                    .collect();
+                for id in panes {
                     self.dismiss_tab(id)?;
                 }
             }
@@ -140,10 +198,22 @@ impl Running {
         Ok(())
     }
 
+    /// The place among the others of the terminal that follows the current
+    /// one when it closes.
+    fn successor(&self) -> usize {
+        let groups: Vec<TabGroup> = self.others.iter().map(|tab| tab.group).collect();
+        successor_of(self.tab.group, self.position, &groups)
+    }
+
     /// The visible tab or the set of tabs changed: adjust the window to it.
-    fn tab_shown(&mut self) -> Result<(), UiError> {
-        self.tab.attention = false;
-        self.tab.content_seen();
+    pub(super) fn tab_shown(&mut self) -> Result<(), UiError> {
+        self.focus_clock += 1;
+        self.tab.focused_at = self.focus_clock;
+        let group = self.tab.group;
+        for pane in self.all_tabs().filter(|pane| pane.group == group) {
+            pane.attention = false;
+            pane.content_seen();
+        }
         self.mouse = MouseState::default();
         self.renderer.invalidate();
         self.show_title();
@@ -165,13 +235,16 @@ impl Running {
         let active = self.tab.id == id;
         match event {
             SessionEvent::Exited => return self.close_tab(id),
-            SessionEvent::ContentChanged if active => {
-                self.tab.content_seen();
-                self.request_redraw();
-            }
             // Tabs that are not visible are drawn when they are shown; until
             // then they have nothing more to announce.
-            SessionEvent::ContentChanged => {}
+            SessionEvent::ContentChanged => {
+                let group = self.tab.group;
+                let visible = self.all_tabs().find(|tab| tab.id == id && tab.group == group);
+                if let Some(tab) = visible {
+                    tab.content_seen();
+                    self.request_redraw();
+                }
+            }
             SessionEvent::TitleChanged(title) => {
                 if let Some(tab) = self.all_tabs().find(|tab| tab.id == id) {
                     tab.title = sanitize_title(&title);
@@ -205,26 +278,6 @@ impl Running {
         Ok(false)
     }
 
-    /// Reopens the tabs that were open last time, after the first one.
-    pub(super) fn restore_tabs(
-        &mut self,
-        directories: Vec<std::path::PathBuf>,
-    ) -> Result<(), UiError> {
-        for directory in directories {
-            self.open_tab(Some(directory))?;
-        }
-        self.select_tab(0)
-    }
-
-    /// Remembers the open tabs for the next launch, if the user wants that.
-    pub(crate) fn save_state(&self) {
-        if self.settings.config.restore_session {
-            let directories: Vec<_> =
-                self.ordered_tabs().filter_map(|tab| tab.cwd.clone()).collect();
-            self.window_state.save(&directories);
-        }
-    }
-
     /// Runs `action` as if the tab `id` were the visible one, so the same
     /// code serves visible and background tabs. Unknown tabs are ignored.
     pub(crate) fn in_tab(
@@ -251,7 +304,10 @@ impl Running {
     }
 
     fn call_attention(&mut self, id: TabId) {
-        if let Some(tab) = self.others.iter_mut().find(|tab| tab.id == id) {
+        // What happens in a pane of the tab being looked at is already seen.
+        let group = self.tab.group;
+        let hidden = self.others.iter_mut().find(|tab| tab.id == id && tab.group != group);
+        if let Some(tab) = hidden {
             tab.attention = true;
             self.request_redraw();
         }
@@ -263,6 +319,19 @@ impl Running {
         if self.bar_visible() {
             self.request_redraw();
         }
+    }
+}
+
+/// Which of the `others` takes the place of a closed terminal that was at
+/// `position` among all: another pane of its tab if there is one, else the
+/// tab to the right, and the one to the left after the last.
+fn successor_of(group: TabGroup, position: usize, others: &[TabGroup]) -> usize {
+    let right = position.min(others.len().saturating_sub(1));
+    let left = position.saturating_sub(1);
+    if others.get(right) != Some(&group) && others.get(left) == Some(&group) {
+        left
+    } else {
+        right
     }
 }
 
@@ -278,35 +347,5 @@ fn switch_slots(position: usize, index: usize) -> (usize, usize) {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::switch_slots;
-
-    /// The same moves `select_tab` makes, on plain letters.
-    fn select(shown: &mut char, others: &mut Vec<char>, position: &mut usize, index: usize) {
-        let (source, slot) = switch_slots(*position, index);
-        let previous = std::mem::replace(shown, others.remove(source));
-        others.insert(slot, previous);
-        *position = index;
-    }
-
-    fn order(shown: char, others: &[char], position: usize) -> String {
-        let (before, after) = others.split_at(position);
-        before.iter().chain([&shown]).chain(after).collect()
-    }
-
-    #[test]
-    fn switching_tabs_never_changes_their_order() {
-        for start in 0..4 {
-            for target in (0..4).filter(|target| *target != start) {
-                let all = ['a', 'b', 'c', 'd'];
-                let mut shown = all[start];
-                let mut others: Vec<char> =
-                    all.iter().copied().filter(|tab| *tab != shown).collect();
-                let mut position = start;
-                select(&mut shown, &mut others, &mut position, target);
-                assert_eq!(shown, all[target]);
-                assert_eq!(order(shown, &others, position), "abcd", "{start} -> {target}");
-            }
-        }
-    }
-}
+#[path = "tabs_tests.rs"]
+mod tests;

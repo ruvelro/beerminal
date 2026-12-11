@@ -8,6 +8,9 @@ use beerminal_core::paste::PasteRisk;
 pub(crate) const WINDOW_TITLE: &str = "🍺 Beerminal";
 /// Shown for a tab that has no title and no known directory.
 pub(crate) const UNTITLED_TAB: &str = "terminal";
+pub(crate) const SPLIT_NO_ROOM: &str = "No cabe otro panel: agranda la ventana o cierra uno (⌘W)";
+pub(crate) const SPLIT_OTHER_DIRECTION: &str =
+    "Los paneles de una pestaña van todos en la misma dirección";
 
 pub(crate) fn paste_confirmation(risk: PasteRisk) -> String {
     let what = match (risk.lines, risk.has_control_characters) {
@@ -170,12 +173,15 @@ pub(crate) fn snippet_blank_title(blank: &str, input: &str) -> String {
 }
 
 /// The window's own actions, as the palette lists them.
-pub(crate) fn palette_actions() -> [(&'static str, AppCommand); 8] {
+pub(crate) fn palette_actions() -> [(&'static str, AppCommand); 11] {
     [
         ("Ajustes (⌘,)", AppCommand::Settings),
         ("Nueva pestaña (⌘T)", AppCommand::NewTab),
         ("Pestaña siguiente (⌃Tab)", AppCommand::NextTab),
-        ("Cerrar pestaña (⌘W)", AppCommand::CloseWindow),
+        ("Cerrar pestaña o panel (⌘W)", AppCommand::CloseWindow),
+        ("Dividir: panel a la derecha (⌘D)", AppCommand::SplitRight),
+        ("Dividir: panel debajo (⇧⌘D)", AppCommand::SplitDown),
+        ("Panel siguiente (⌘])", AppCommand::NextPane),
         ("Buscar en la salida (⌘F)", AppCommand::Find),
         ("Explicar el último error con IA (⌘I)", AppCommand::Diagnose),
         ("Deshacer el último cambio de la IA (⌥⌘Z)", AppCommand::UndoPatch),

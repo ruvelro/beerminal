@@ -29,4 +29,4 @@ pub use terminal::{
     CellSide, EventSink, FindDirection, ScrollRequest, SelectionKind, SessionError, SessionEvent,
     TerminalSession,
 };
-pub use window_state::{NoWindowState, WindowStateStore};
+pub use window_state::{NoWindowState, SavedTab, WindowStateStore};

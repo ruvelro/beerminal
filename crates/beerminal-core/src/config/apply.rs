@@ -25,6 +25,7 @@ impl Config {
                 self.line_height =
                     number_in(key, value, Self::MIN_LINE_HEIGHT, Self::MAX_LINE_HEIGHT)?;
             }
+            "prompt.hide_gcloud" => self.prompt_hide_gcloud = flag(key, value)?,
             "blocks.lines_before_output" => self.lines_before_output = spacing(key, value)?,
             "blocks.lines_after_output" => self.lines_after_output = spacing(key, value)?,
             // The first form of the two settings above: both or neither.

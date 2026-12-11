@@ -9,6 +9,7 @@ use beerminal_core::ports::{CellSide, ScrollRequest};
 use beerminal_core::screen::{GridPoint, MouseTracking};
 use winit::event::{ElementState, MouseButton as WinitButton, MouseScrollDelta};
 
+use super::panes::PaneHit;
 use super::running::Running;
 use crate::error::UiError;
 use crate::input::{self, ClickTracker};
@@ -29,6 +30,8 @@ pub(crate) struct MouseState {
     bar_column: Option<u16>,
     /// The pointer is over the status bar, at this column.
     pub(super) footer_column: Option<u16>,
+    /// The pointer is over another pane of the tab, or the line between two.
+    other_pane: Option<PaneHit>,
     /// The link under the pointer, as last drawn: its row and columns.
     pub(super) link: Option<(u16, Range<usize>)>,
     /// While a selection is dragged past the top or bottom edge: how many
@@ -65,6 +68,7 @@ impl Running {
             self.mouse.position = None;
             self.mouse.bar_column = None;
             self.mouse.footer_column = None;
+            self.mouse.other_pane = None;
             self.refresh_link();
         }
     }
@@ -72,8 +76,10 @@ impl Running {
     fn track_pointer(&mut self, x: f64, y: f64) -> Result<(), UiError> {
         let window = self.window_grid();
         let (mut point, side) = self.renderer.layout().cell_at(x, y, window);
+        let previous = self.mouse.position;
         self.mouse.bar_column = None;
         self.mouse.footer_column = None;
+        self.mouse.other_pane = None;
         if self.footer_visible() && point.row + 1 >= window.rows && !self.mouse.selecting {
             self.mouse.footer_column = Some(point.col);
             self.mouse.position = None;
@@ -90,7 +96,15 @@ impl Running {
         }
         // A selection dragged onto the status bar stays on the last row.
         point.row = point.row.min(self.grid.rows.saturating_sub(1));
-        let previous = self.mouse.position.replace((point, side));
+        let point = match self.pane_at(point, self.mouse.selecting) {
+            PaneHit::Focused(point) => point,
+            elsewhere => {
+                self.mouse.other_pane = Some(elsewhere);
+                self.mouse.position = None;
+                return Ok(());
+            }
+        };
+        self.mouse.position = Some((point, side));
         if previous == Some((point, side)) {
             return Ok(());
         }
@@ -124,6 +138,15 @@ impl Running {
             return match button {
                 MouseButton::Left if state == ElementState::Pressed => {
                     self.click_status_bar(column)
+                }
+                _ => Ok(()),
+            };
+        }
+        if let Some(hit) = self.mouse.other_pane {
+            // A click on another pane only gives it the keyboard.
+            return match (hit, button, state) {
+                (PaneHit::Other(id), MouseButton::Left, ElementState::Pressed) => {
+                    self.focus_pane(id)
                 }
                 _ => Ok(()),
             };

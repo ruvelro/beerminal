@@ -39,7 +39,7 @@ pub(super) fn section(key: &str) -> &'static str {
         "window" | "theme" => "Aspecto",
         "tabs" | "status_bar" | "session" | "scrollback" => "Ventana y pestañas",
         "bell" | "notify" | "paste" => "Avisos y seguridad",
-        "shell" | "editor" | "ssh" => "Shell",
+        "shell" | "editor" | "prompt" | "ssh" => "Shell",
         "history" => "Historial de comandos",
         _ => AI_SECTION,
     }
@@ -68,6 +68,7 @@ pub(super) fn label(key: &str) -> &'static str {
         "shell.program" => "Programa",
         "shell.integration" => "Integración (bloques y códigos)",
         "editor.enabled" => "Editor de línea de Beerminal",
+        "prompt.hide_gcloud" => "Ocultar Google Cloud del prompt (Starship)",
         "history.redact" => "Ocultar secretos",
         "history.entries" => "Comandos guardados por servidor",
         "ssh.integration" => "Integrar la shell de los servidores (SSH)",

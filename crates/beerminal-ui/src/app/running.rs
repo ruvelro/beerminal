@@ -4,16 +4,12 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use beerminal_core::keys::Modifiers;
-use beerminal_core::links::underline_link_at;
 use beerminal_core::ports::{
     AiAccounts, AiProvider, Clipboard, Notifier, RemoteHostStore, ScrollRequest, SecretStore,
     Settings, SettingsSource, UrlOpener, WindowStateStore,
 };
-use beerminal_core::screen::{
-    overlay_notice, overlay_panel, CellPixels, GridPoint, GridSize, ScreenSnapshot, StatusBar,
-    TabBar,
-};
-use beerminal_core::theme::{paint_block_cursor, Appearance, Palette, Theme};
+use beerminal_core::screen::{CellPixels, GridPoint, GridSize, ScreenSnapshot, StatusBar, TabBar};
+use beerminal_core::theme::{Appearance, Palette, Theme};
 use winit::dpi::LogicalSize;
 use winit::event_loop::{ActiveEventLoop, EventLoopProxy};
 use winit::window::{Theme as WindowTheme, Window};
@@ -51,6 +47,10 @@ pub(crate) struct Running {
     pub(super) status_second: Option<u64>,
     /// The terminal between the tab bar and the status bar, when shown.
     frame: ScreenSnapshot,
+    /// The panes of the shown tab drawn together, when it has several.
+    pub(super) body: ScreenSnapshot,
+    /// Counts the times a terminal got the keyboard.
+    pub(super) focus_clock: u64,
     pub(super) settings: Settings,
     pub(super) settings_source: Box<dyn SettingsSource>,
     pub(super) clipboard: Box<dyn Clipboard>,
@@ -82,12 +82,13 @@ pub(crate) struct Running {
     pub(super) proxy: EventLoopProxy<AppEvent>,
     pub(super) appearance: Appearance,
     pub(super) scale: f32,
-    /// The grid of each terminal: the window's minus the tab bar.
+    /// The room for terminals: the window's grid minus the bars. A tab
+    /// with several panes shares it among them.
     pub(super) grid: GridSize,
     /// Font size steps added with the zoom shortcuts.
     pub(super) zoom_steps: i32,
     pub(crate) modifiers: Modifiers,
-    cell: CellPixels,
+    pub(super) cell: CellPixels,
     pub(super) mouse: MouseState,
     /// When the bell last sounded, to not ring it in bursts.
     pub(super) last_bell: Option<Instant>,
@@ -124,6 +125,8 @@ impl Running {
         let ai_provider = ai_factory(&loaded.config);
         let saved = if loaded.config.restore_session { window_state.load() } else { Vec::new() };
         let mut saved_tabs = saved.into_iter();
+        let first = saved_tabs.next();
+        let mut first_panes = first.iter().flat_map(|tab| tab.directories.iter().cloned());
 
         let attributes = Window::default_attributes()
             .with_title(WINDOW_TITLE)
@@ -169,7 +172,7 @@ impl Running {
             grid,
             cell,
             ai_provider: ai_provider.clone(),
-            working_directory: saved_tabs.next(),
+            working_directory: first_panes.next(),
         })?;
         tab.notice = settings_warning(&loaded.warnings).map(Notice::info);
         let mut running = Self {
@@ -181,6 +184,8 @@ impl Running {
             status_bar: None,
             status_second: None,
             frame: ScreenSnapshot::new(grid),
+            body: ScreenSnapshot::new(grid),
+            focus_clock: 0,
             settings: loaded,
             settings_source: settings,
             clipboard,
@@ -212,6 +217,9 @@ impl Running {
             on_first_frame,
             gpu,
         };
+        let direction = first.as_ref().map_or_else(Default::default, |tab| tab.direction);
+        let more_panes: Vec<_> = first_panes.collect();
+        running.restore_panes(direction, more_panes)?;
         running.restore_tabs(saved_tabs.collect())?;
         Ok(running)
     }
@@ -240,7 +248,7 @@ impl Running {
         self.renderer.layout().grid_for(width, height)
     }
 
-    /// The grid of each terminal: the window's minus the bars.
+    /// The room for terminals: the window's grid minus the bars.
     pub(super) fn terminal_grid(&self) -> GridSize {
         terminal_grid(self.window_grid(), self.bar_visible(), self.footer_visible())
     }
@@ -255,12 +263,16 @@ impl Running {
         self.renderer.set_footer(self.footer_visible());
         let grid = self.terminal_grid();
         let cell = self.renderer.layout().cell;
-        // Programs redraw when told about a resize, so only tell them about real ones.
-        if grid != self.grid || cell != self.cell {
-            self.grid = grid;
-            self.cell = cell;
-            for tab in self.all_tabs() {
-                tab.session.resize(grid, cell)?;
+        let cell_changed = cell != self.cell;
+        self.grid = grid;
+        self.cell = cell;
+        let sizes = self.pane_sizes();
+        for tab in self.all_tabs() {
+            let Some((_, size)) = sizes.iter().find(|(id, _)| *id == tab.id) else { continue };
+            // Programs redraw when told about a resize, so only tell them about real ones.
+            if *size != tab.grid || cell_changed {
+                tab.grid = *size;
+                tab.session.resize(*size, cell)?;
             }
         }
         self.request_redraw();
@@ -299,40 +311,24 @@ impl Running {
         }
         let palette_colors = self.palette().clone();
         let link_probe = self.link_probe();
-        let tab = &mut self.tab;
-        tab.session.snapshot(&mut tab.snapshot);
-        tab.prompt.overlay(&mut tab.snapshot);
-        // Drawing may have looked at files of a remote machine; ask for them.
-        tab.prompt.send_queries(tab.session.as_ref())?;
-        if let Some(lines) = tab.assistant.lines(usize::from(tab.snapshot.size().cols)) {
-            overlay_panel(&mut tab.snapshot, &lines);
-        }
-        if let Some(palette) = &self.palette {
-            overlay_panel(&mut tab.snapshot, &palette.lines());
-        }
-        if let Some(panel) = &self.settings_panel {
-            overlay_panel(&mut tab.snapshot, &panel.lines(&self.settings.config));
-        }
-        if let Some(point) = link_probe {
-            underline_link_at(&mut tab.snapshot, point);
-        }
-        paint_block_cursor(&mut tab.snapshot, &palette_colors);
-        match (&tab.find, &tab.notice) {
-            (Some(find), _) => overlay_notice(&mut tab.snapshot, &find.text()),
-            (None, Some(notice)) => overlay_notice(&mut tab.snapshot, notice.text()),
-            (None, None) => {}
-        }
-        let cols = self.tab.snapshot.size().cols;
+        let mut panels = Vec::new();
+        panels.extend(self.palette.as_ref().map(PaletteState::lines));
+        panels.extend(self.settings_panel.as_ref().map(|panel| panel.lines(&self.settings.config)));
+        self.tab.refresh(true, &panels, link_probe, &palette_colors)?;
+        let split = self.draw_panes(&palette_colors)?;
+
+        let cols = self.grid.cols;
         self.tab_bar = self
             .bar_visible()
             .then(|| TabBar::draw(&self.tab_labels(), cols, &palette_colors.tab_bar_style()));
         self.draw_status_bar(&palette_colors, cols);
         let header = self.tab_bar.as_ref().map(|bar| bar.cells.as_slice());
         let footer = self.status_bar.as_ref().map(|bar| bar.cells.as_slice());
+        let body = if split { &self.body } else { &self.tab.snapshot };
         let frame = if header.is_none() && footer.is_none() {
-            &self.tab.snapshot
+            body
         } else {
-            self.tab.snapshot.framed(header, footer, &mut self.frame);
+            body.framed(header, footer, &mut self.frame);
             &self.frame
         };
         self.renderer.prepare(&self.gpu, frame, &palette_colors)?;

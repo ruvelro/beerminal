@@ -20,6 +20,13 @@ pub enum AppCommand {
     Settings,
     NextTab,
     PreviousTab,
+    /// Open another terminal to the right of this one, in the same tab.
+    SplitRight,
+    /// Open another terminal below this one, in the same tab.
+    SplitDown,
+    /// Move the keyboard to the next terminal of the tab.
+    NextPane,
+    PreviousPane,
     /// Switch to the tab with this number, counting from 1.
     SelectTab(u8),
     /// Ask the language model about the last failed command.
@@ -60,6 +67,10 @@ pub fn app_command(press: &KeyPress) -> Option<AppCommand> {
         ',' => Some(AppCommand::Settings),
         '}' | ']' if modifiers.shift => Some(AppCommand::NextTab),
         '{' | '[' if modifiers.shift => Some(AppCommand::PreviousTab),
+        ']' => Some(AppCommand::NextPane),
+        '[' => Some(AppCommand::PreviousPane),
+        'd' if modifiers.shift => Some(AppCommand::SplitDown),
+        'd' => Some(AppCommand::SplitRight),
         digit @ '1'..='9' => Some(AppCommand::SelectTab(digit as u8 - b'0')),
         'c' => Some(AppCommand::Copy),
         'v' => Some(AppCommand::Paste),
@@ -102,6 +113,16 @@ mod tests {
         let back = Modifiers { shift: true, ..control };
         assert_eq!(app_command(&press(tab, back)), Some(AppCommand::PreviousTab));
         assert_eq!(app_command(&press(tab, Modifiers::NONE)), None);
+    }
+
+    #[test]
+    fn pane_shortcuts() {
+        let shifted = Modifiers { shift: true, ..COMMAND };
+        assert_eq!(app_command(&press(Key::Char('d'), COMMAND)), Some(AppCommand::SplitRight));
+        assert_eq!(app_command(&press(Key::Char('D'), shifted)), Some(AppCommand::SplitDown));
+        assert_eq!(app_command(&press(Key::Char(']'), COMMAND)), Some(AppCommand::NextPane));
+        assert_eq!(app_command(&press(Key::Char('['), COMMAND)), Some(AppCommand::PreviousPane));
+        assert_eq!(app_command(&press(Key::Char('}'), shifted)), Some(AppCommand::NextTab));
     }
 
     #[test]
