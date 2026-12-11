@@ -725,6 +725,10 @@ Cada hito termina con algo usable y con las mediciones del apartado 2 repetidas.
     60 ms como mucho (2 s para leer un archivo) y, mientras un volumen sigue colgado, contesta
     «no se sabe» al instante. La sugerencia en línea se calcula una vez por texto de la línea, no
     en cada fotograma.
+- **Ajustes por secciones:** el panel (⌘,) agrupa los ajustes bajo el nombre de su sección
+  y Tab salta a la siguiente. Nuevos: `font.line_height` (1 a 2) y las líneas en blanco antes
+  y después de la respuesta por separado (`blocks.lines_before_output`,
+  `blocks.lines_after_output`, 0 a 3), que sustituyen a `blocks.spacing`.
 - **Icono:** una jarra de cerveza con un prompt en el cristal, dibujada con formas en
   `script/icon.swift`. `script/icon` genera `assets/Beerminal.icns`, que se guarda en el
   repositorio y `script/bundle` copia a la aplicación.

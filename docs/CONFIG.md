@@ -40,6 +40,7 @@ La variable de entorno `BEERMINAL_CONFIG_DIR` cambia la carpeta de configuració
 [font]
 family = "Menlo"        # nombre de la fuente
 size = 14               # de 6 a 72
+line_height = 1.2       # alto de cada línea, de 1 a 2 veces el tamaño de la letra
 
 [window]
 padding = 8             # margen alrededor del texto, de 0 a 64
@@ -49,8 +50,9 @@ lines = 5000            # hasta 100000; se aplica a las sesiones nuevas. Cada l�
                         # memoria según el ancho de la ventana (ver abajo)
 
 [blocks]
-spacing = true          # una línea en blanco entre el comando y su salida, y otra antes del
-                        # siguiente prompt; se aplica a las sesiones nuevas
+lines_before_output = 1 # líneas en blanco entre el comando y su respuesta, de 0 a 3
+lines_after_output = 1  # líneas en blanco entre la respuesta y el siguiente prompt, de 0 a 3
+                        # las dos se aplican a las sesiones nuevas
 
 [theme]
 name = "beerminal-dark" # tema fijo
@@ -275,10 +277,15 @@ Cuando un comando falla aparece `✗ código N · ⌘I: explicar con IA`. Al pul
 
   Los nombres se repiten tal como los escribiste, con sus comillas. No se ofrece nada si la línea
   tenía algo más que ese comando (`&&`, `;`, `|`, `$…`) o una opción que Beerminal no conoce.
-- Con `blocks.spacing` la salida de cada comando queda separada por una línea en blanco arriba y
-  otra abajo. Las pone Beerminal, no la shell: necesita la integración, vale igual en los
-  servidores, y un comando que no imprime nada deja una sola línea. Si tu prompt ya añade la suya
-  (`add_newline` de Starship), desactiva una de las dos.
+- La respuesta de cada comando queda separada por líneas en blanco arriba y abajo
+  (`blocks.lines_before_output` y `blocks.lines_after_output`; con 0 no se deja ninguna). Las pone
+  Beerminal, no la shell: necesita la integración, vale igual en los servidores, y un comando que
+  no imprime nada deja solo las de arriba. Si tu prompt ya añade la suya (`add_newline` de
+  Starship), pon a 0 la de abajo. El antiguo `blocks.spacing = true|false` se sigue leyendo y
+  equivale a poner las dos a 1 o a 0.
+- Todo el texto usa un mismo tamaño de letra: la pantalla es una rejilla de celdas iguales, así
+  que la línea del comando y su respuesta no pueden tener tamaños distintos. Lo que las separa es
+  `font.line_height` (aire entre líneas) y las líneas en blanco de arriba.
 - Cuando un programa hace sonar la campana suena la alerta de macOS (`bell.sound = false` la
   silencia); si la ventana está en segundo plano, el icono del Dock pide atención, y si es otra
   pestaña, se marca con `•`.

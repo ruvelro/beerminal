@@ -102,7 +102,7 @@ impl Sandbox {
         };
         let options = SessionOptions {
             scrollback_lines: 500,
-            block_spacing: false,
+            block_spacing: beerminal_term::BlockSpacing::NONE,
             palette: Palette::default_dark(),
             integration: Some(IntegrationPaths {
                 directory: home.join("integration"),

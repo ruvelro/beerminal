@@ -17,7 +17,7 @@ use beerminal_infra::{
     SqliteHistory, SystemClipboard, SystemNotifier, SystemOpener,
 };
 use beerminal_term::{
-    integration_files, IntegrationPaths, PtySession, SessionOptions, ShellCommand,
+    integration_files, BlockSpacing, IntegrationPaths, PtySession, SessionOptions, ShellCommand,
 };
 use beerminal_ui::{HistoryFactory, Services, SessionFactory};
 
@@ -49,7 +49,10 @@ fn main() -> ExitCode {
         }
         let options = SessionOptions {
             scrollback_lines: request.config.scrollback_lines,
-            block_spacing: request.config.block_spacing,
+            block_spacing: BlockSpacing {
+                before_output: request.config.lines_before_output,
+                after_output: request.config.lines_after_output,
+            },
             palette: request.palette,
             integration: integration.clone().filter(|_| request.config.shell_integration),
         };

@@ -17,7 +17,7 @@ use beerminal_core::shell::SessionNonce;
 use beerminal_core::theme::Palette;
 
 use crate::dimensions::window_size;
-use crate::emulator::Emulator;
+use crate::emulator::{BlockSpacing, Emulator};
 use crate::integration::{random_nonce, IntegrationPaths, ShellKind};
 use crate::io::{make_blocking, run_reader, run_writer};
 use crate::listener::SessionListener;
@@ -27,8 +27,8 @@ use crate::shell::ShellCommand;
 #[derive(Debug, Clone)]
 pub struct SessionOptions {
     pub scrollback_lines: usize,
-    /// Leave an empty row before and after the output of each command.
-    pub block_spacing: bool,
+    /// Empty rows left around the output of each command.
+    pub block_spacing: BlockSpacing,
     /// Colors reported to programs that query them.
     pub palette: Palette,
     /// Where the shell integration is installed; `None` disables it.

@@ -143,6 +143,7 @@ impl Running {
             &gpu,
             &config.font_family,
             config.font_size * scale,
+            config.line_height,
             config.padding * scale,
         )?;
         if config.tab_bar_always {

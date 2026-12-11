@@ -33,29 +33,33 @@ const fn optional(key: &'static str) -> SettingInfo {
 const REMOTE_POLICIES: &[&str] = &["ask", "always", "never"];
 const AI_PROVIDERS: &[&str] = &["none", "anthropic", "openai", "ollama", "openrouter", "chatgpt"];
 
-/// Every setting except the snippets, in the order they are presented.
+/// Every setting except the snippets, in the order they are presented:
+/// those of the same section (the part of the key before the dot, or a
+/// group of them) are kept together.
 pub const SETTINGS: &[SettingInfo] = &[
     required("font.family", SettingKind::Text),
     required("font.size", SettingKind::Number),
+    required("font.line_height", SettingKind::Number),
+    required("blocks.lines_before_output", SettingKind::Number),
+    required("blocks.lines_after_output", SettingKind::Number),
     required("window.padding", SettingKind::Number),
     required("theme.name", SettingKind::Text),
     required("theme.follow_system", SettingKind::Flag),
     required("theme.dark", SettingKind::Text),
     required("theme.light", SettingKind::Text),
-    required("scrollback.lines", SettingKind::Number),
-    required("blocks.spacing", SettingKind::Flag),
-    required("paste.confirm", SettingKind::Flag),
-    required("bell.sound", SettingKind::Flag),
     required("tabs.always_show_bar", SettingKind::Flag),
     required("status_bar.show", SettingKind::Flag),
     required("session.restore", SettingKind::Flag),
+    required("scrollback.lines", SettingKind::Number),
+    required("bell.sound", SettingKind::Flag),
     required("notify.after_seconds", SettingKind::Number),
+    required("paste.confirm", SettingKind::Flag),
     optional("shell.program"),
     required("shell.integration", SettingKind::Flag),
     required("editor.enabled", SettingKind::Flag),
+    required("ssh.integration", SettingKind::Choice(REMOTE_POLICIES)),
     required("history.redact", SettingKind::Flag),
     required("history.entries", SettingKind::Number),
-    required("ssh.integration", SettingKind::Choice(REMOTE_POLICIES)),
     required("ai.provider", SettingKind::Choice(AI_PROVIDERS)),
     optional("ai.model"),
     optional("ai.endpoint"),
@@ -99,7 +103,9 @@ impl Config {
             "font.size" => number(f64::from(self.font_size)),
             "window.padding" => number(f64::from(self.padding)),
             "scrollback.lines" => number(self.scrollback_lines as f64),
-            "blocks.spacing" => ConfigValue::Flag(self.block_spacing),
+            "font.line_height" => number(f64::from(self.line_height)),
+            "blocks.lines_before_output" => number(f64::from(self.lines_before_output)),
+            "blocks.lines_after_output" => number(f64::from(self.lines_after_output)),
             "theme.name" => text(self.theme.as_str()),
             "theme.dark" => text(self.dark_theme.as_str()),
             "theme.light" => text(self.light_theme.as_str()),

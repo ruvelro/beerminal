@@ -21,7 +21,17 @@ impl Config {
                 let max = Self::MAX_SCROLLBACK_LINES as f32;
                 self.scrollback_lines = number_in(key, value, 0.0, max)?.round() as usize;
             }
-            "blocks.spacing" => self.block_spacing = flag(key, value)?,
+            "font.line_height" => {
+                self.line_height =
+                    number_in(key, value, Self::MIN_LINE_HEIGHT, Self::MAX_LINE_HEIGHT)?;
+            }
+            "blocks.lines_before_output" => self.lines_before_output = spacing(key, value)?,
+            "blocks.lines_after_output" => self.lines_after_output = spacing(key, value)?,
+            // The first form of the two settings above: both or neither.
+            "blocks.spacing" => {
+                let rows = u16::from(flag(key, value)?);
+                (self.lines_before_output, self.lines_after_output) = (rows, rows);
+            }
             "theme.name" => self.theme = theme_name(key, value)?,
             "theme.dark" => self.dark_theme = theme_name(key, value)?,
             "theme.light" => self.light_theme = theme_name(key, value)?,
@@ -99,6 +109,12 @@ fn number_in(key: &str, value: &ConfigValue, min: f32, max: f32) -> Result<f32, 
         }
         _ => Err(out_of_range()),
     }
+}
+
+/// A number of empty rows between the parts of a block.
+fn spacing(key: &str, value: &ConfigValue) -> Result<u16, ConfigError> {
+    let max = f32::from(Config::MAX_BLOCK_SPACING);
+    Ok(number_in(key, value, 0.0, max)?.round() as u16)
 }
 
 fn font_family(key: &str, value: &ConfigValue) -> Result<String, ConfigError> {

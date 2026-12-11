@@ -14,8 +14,6 @@ const FONT_FILES: [&str; 3] = [
     "/System/Library/Fonts/Apple Color Emoji.ttc",
 ];
 
-const LINE_HEIGHT_FACTOR: f32 = 1.2;
-
 pub(crate) fn load_font_system(family: &str) -> FontSystem {
     let mut database = fontdb::Database::new();
     for path in FONT_FILES {
@@ -38,14 +36,16 @@ pub(crate) struct FontFit {
     pub font_px: f32,
 }
 
-/// Measures `family` at `font_px` and snaps the cell to whole pixels, so
+/// Measures `family` at `font_px`, with rows `line_height` times as tall as
+/// the font, and snaps the cell to whole pixels, so
 /// that cell backgrounds tile without gaps and text stays on the grid.
 pub(crate) fn fit_font(
     font_system: &mut FontSystem,
     family: &str,
     font_px: f32,
+    line_height: f32,
 ) -> Result<FontFit, UiError> {
-    let height = (font_px * LINE_HEIGHT_FACTOR).round().max(1.0);
+    let height = (font_px * line_height).round().max(1.0);
     let mut buffer = Buffer::new(font_system, Metrics::new(font_px, height));
     let attrs = Attrs::new().family(Family::Name(family));
     buffer.set_text("M", &attrs, Shaping::Advanced, None);

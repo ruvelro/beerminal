@@ -2,7 +2,8 @@
 
 use beerminal_core::config::{AiProviderKind, ConfigValue};
 
-pub(super) const TITLE: &str = "Ajustes   ↑↓: elegir · Intro: cambiar · Esc: cerrar";
+pub(super) const TITLE: &str =
+    "Ajustes   ↑↓: elegir · Tab: otra sección · Intro: cambiar · Esc: cerrar";
 pub(super) const EDIT_HINT: &str = "Intro: guardar · Esc: cancelar";
 pub(super) const OPTIONAL_HINT: &str = "Intro: guardar · vacío: valor por defecto · Esc: cancelar";
 pub(super) const KEY_HINT: &str =
@@ -21,42 +22,59 @@ pub(super) const SIGNING_IN: &str =
     "Abriendo el navegador… termina allí; Beerminal espera hasta 5 minutos";
 pub(super) const SIGNING_OUT: &str = "Cerrando la sesión…";
 pub(super) const ALREADY_SIGNING_IN: &str = "Ya hay un inicio de sesión en curso";
-pub(super) const ACCOUNT_LABEL: &str = "IA: cuenta";
+pub(super) const ACCOUNT_LABEL: &str = "Cuenta";
 pub(super) const ACCOUNT_HINT: &str = "Intro: iniciar sesión en el navegador · ⌫: cerrar sesión";
 pub(super) const NO_ACCOUNT: &str = "no disponible con este proveedor";
 pub(super) const NOT_A_NUMBER: &str = "Escribe un número";
 pub(super) const EMPTY: &str = "No puede quedar vacío";
-pub(super) const API_KEY_LABEL: &str = "IA: clave de la API";
+pub(super) const API_KEY_LABEL: &str = "Clave de la API";
 pub(super) const DEFAULT_VALUE: &str = "(por defecto)";
 
-/// What a setting is called in the panel.
+pub(super) const AI_SECTION: &str = "Inteligencia artificial";
+
+/// The section of the panel a setting is listed under.
+pub(super) fn section(key: &str) -> &'static str {
+    match key.split('.').next().unwrap_or_default() {
+        "font" | "blocks" => "Texto y espaciado",
+        "window" | "theme" => "Aspecto",
+        "tabs" | "status_bar" | "session" | "scrollback" => "Ventana y pestañas",
+        "bell" | "notify" | "paste" => "Avisos y seguridad",
+        "shell" | "editor" | "ssh" => "Shell",
+        "history" => "Historial de comandos",
+        _ => AI_SECTION,
+    }
+}
+
+/// What a setting is called in the panel, under its section.
 pub(super) fn label(key: &str) -> &'static str {
     match key {
-        "font.family" => "Fuente: familia",
-        "font.size" => "Fuente: tamaño",
-        "window.padding" => "Ventana: margen",
+        "font.family" => "Fuente",
+        "font.size" => "Tamaño de la letra",
+        "font.line_height" => "Altura de línea (1 a 2 veces la letra)",
+        "blocks.lines_before_output" => "Líneas en blanco antes de la respuesta",
+        "blocks.lines_after_output" => "Líneas en blanco después de la respuesta",
+        "window.padding" => "Margen de la ventana",
         "theme.name" => "Tema",
-        "theme.follow_system" => "Tema: seguir el modo claro u oscuro de macOS",
-        "theme.dark" => "Tema: en modo oscuro",
-        "theme.light" => "Tema: en modo claro",
-        "scrollback.lines" => "Historial de pantalla: líneas",
-        "blocks.spacing" => "Comandos: líneas en blanco entre bloques",
-        "paste.confirm" => "Pegado: confirmar si es arriesgado",
-        "bell.sound" => "Campana: sonido",
-        "tabs.always_show_bar" => "Pestañas: mostrar siempre la barra",
+        "theme.follow_system" => "Seguir el modo claro u oscuro de macOS",
+        "theme.dark" => "Tema en modo oscuro",
+        "theme.light" => "Tema en modo claro",
+        "scrollback.lines" => "Líneas de pantalla que se conservan",
+        "paste.confirm" => "Confirmar un pegado arriesgado",
+        "bell.sound" => "Sonido de la campana",
+        "tabs.always_show_bar" => "Mostrar siempre la barra de pestañas",
         "status_bar.show" => "Barra inferior: IA, atajos y último comando",
-        "session.restore" => "Sesión: reabrir las pestañas al iniciar",
-        "notify.after_seconds" => "Avisos: duración mínima del comando (s)",
-        "shell.program" => "Shell: programa",
-        "shell.integration" => "Shell: integración (bloques y códigos)",
+        "session.restore" => "Reabrir las pestañas al iniciar",
+        "notify.after_seconds" => "Avisar si un comando dura más de (s)",
+        "shell.program" => "Programa",
+        "shell.integration" => "Integración (bloques y códigos)",
         "editor.enabled" => "Editor de línea de Beerminal",
-        "history.redact" => "Historial: ocultar secretos",
-        "history.entries" => "Historial: comandos guardados por servidor",
-        "ssh.integration" => "SSH: integrar la shell de los servidores",
-        "ai.provider" => "IA: proveedor",
-        "ai.model" => "IA: modelo",
-        "ai.endpoint" => "IA: dirección del servicio",
-        "ai.automatic" => "IA: explicar cada fallo sin preguntar",
+        "history.redact" => "Ocultar secretos",
+        "history.entries" => "Comandos guardados por servidor",
+        "ssh.integration" => "Integrar la shell de los servidores (SSH)",
+        "ai.provider" => "Proveedor",
+        "ai.model" => "Modelo",
+        "ai.endpoint" => "Dirección del servicio",
+        "ai.automatic" => "Explicar cada fallo sin preguntar",
         _ => "",
     }
 }

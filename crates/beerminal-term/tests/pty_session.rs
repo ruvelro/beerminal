@@ -16,7 +16,7 @@ const TIMEOUT: Duration = Duration::from_secs(5);
 fn options() -> SessionOptions {
     SessionOptions {
         scrollback_lines: 100,
-        block_spacing: false,
+        block_spacing: beerminal_term::BlockSpacing::NONE,
         palette: Palette::default_dark(),
         integration: None,
     }

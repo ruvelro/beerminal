@@ -30,6 +30,24 @@ const REMOTE_ID_SPACING: u64 = 1 << 32;
 /// it after that would land in the connection, in front of the server.
 const REMOTE_ANSWER_WINDOW: Duration = Duration::from_secs(100);
 
+/// Empty rows left around the output of each command, to set it apart.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct BlockSpacing {
+    /// Between the command line and what it prints.
+    pub before_output: u16,
+    /// Between the output and the next prompt.
+    pub after_output: u16,
+}
+
+impl BlockSpacing {
+    pub const NONE: Self = Self { before_output: 0, after_output: 0 };
+}
+
+/// The bytes that move the cursor down `rows` rows.
+fn empty_rows(rows: u16) -> Vec<u8> {
+    vec![b'\n'; usize::from(rows)]
+}
+
 /// A shell at the other end of a connection opened from the local shell.
 struct RemoteShell {
     /// The secret given to that shell alone; the local one stays private.
@@ -58,8 +76,7 @@ pub(crate) struct Emulator {
     /// Lines pushed into history since the session started.
     scrolled: i64,
     scrollback_lines: usize,
-    /// Leave an empty row before and after the output of each command.
-    block_spacing: bool,
+    block_spacing: BlockSpacing,
     started: Instant,
 }
 
@@ -67,7 +84,7 @@ impl Emulator {
     pub(crate) fn new(
         size: GridSize,
         scrollback_lines: usize,
-        block_spacing: bool,
+        block_spacing: BlockSpacing,
         nonce: Option<SessionNonce>,
         listener: SessionListener,
     ) -> Self {
@@ -273,13 +290,16 @@ impl Emulator {
         let Some((origin, mark)) = self.identify(payload) else {
             return;
         };
-        let spaced = self.block_spacing && !self.in_alternate_screen();
-        if spaced && matches!(mark, ShellMark::CommandStart { .. }) {
-            // An empty row between the command line and what it prints.
-            self.advance(b"\r\n");
+        let spacing =
+            if self.in_alternate_screen() { BlockSpacing::NONE } else { self.block_spacing };
+        if spacing.before_output > 0 && matches!(mark, ShellMark::CommandStart { .. }) {
+            // Empty rows between the command line and what it prints.
+            self.advance(b"\r");
+            self.advance(&empty_rows(spacing.before_output));
         }
-        let closes_output =
-            spaced && matches!(mark, ShellMark::CommandEnd { .. }) && self.printed_whole_lines();
+        let closes_output = spacing.after_output > 0
+            && matches!(mark, ShellMark::CommandEnd { .. })
+            && self.printed_whole_lines();
         let line = self.cursor_line();
         let at = self.started.elapsed();
         let events = match origin {
@@ -287,8 +307,8 @@ impl Emulator {
             Some(remote) => self.handle_remote(remote, mark, line, at),
         };
         if closes_output {
-            // And another between the output and the next prompt.
-            self.advance(b"\n");
+            // And between the output and the next prompt.
+            self.advance(&empty_rows(spacing.after_output));
         }
         // Without history there is nothing to anchor positions to.
         if self.scrollback_lines == 0 || self.in_alternate_screen() {
