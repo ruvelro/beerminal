@@ -1,5 +1,6 @@
 //! The effective configuration.
 
+use crate::keys::Shortcuts;
 use crate::snippet::Snippet;
 use crate::theme::{Appearance, ThemeName, DEFAULT_DARK_THEME, DEFAULT_LIGHT_THEME};
 
@@ -86,6 +87,8 @@ pub struct Config {
     pub status_bar: bool,
     /// Saved command lines, offered in the command palette.
     pub snippets: Vec<Snippet>,
+    /// The keyboard shortcuts, with the user's changes.
+    pub shortcuts: Shortcuts,
 }
 
 impl Config {
@@ -146,6 +149,7 @@ impl Default for Config {
             tab_bar_always: true,
             status_bar: true,
             snippets: Vec::new(),
+            shortcuts: Shortcuts::default(),
         }
     }
 }

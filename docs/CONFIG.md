@@ -175,6 +175,28 @@ calcula a partir del fondo y el texto. Si existen `nombre.toml` y `nombre.itermc
 | ⇧+arrastrar | Seleccionar texto aunque el programa capture el ratón |
 | Arrastrar más allá del borde | La selección sigue y el historial de pantalla se desplaza, más rápido cuanto más lejos |
 
+### Cambiar los atajos
+
+En `config.toml`, una línea por acción en la tabla `[keys]`. Se aplican al guardar el archivo.
+
+```toml
+[keys]
+new_tab = "cmd+shift+n"   # la acción deja de responder a ⌘T
+split_right = "cmd+e"
+find = ""                  # sin atajo
+```
+
+- **Acciones:** `copy`, `paste`, `close`, `new_tab`, `next_tab`, `previous_tab`, `split_right`,
+  `split_down`, `next_pane`, `previous_pane`, `find`, `palette`, `settings`, `diagnose`,
+  `undo_patch`, `zoom_in`, `zoom_out`, `zoom_reset`. `⌘1`…`⌘9` no se cambian.
+- **Teclas:** modificadores `cmd`, `ctrl`, `alt` (u `opt`) y `shift`, y después un carácter o
+  `enter`, `tab`, `space`, `backspace`, `delete`, `escape`, `up`, `down`, `left`, `right`, `home`,
+  `end`, `pageup`, `pagedown`, `f1`…`f12`. `cmd` es obligatorio, para no quitarle teclas a los
+  programas del terminal.
+- Si das a una acción el atajo de otra, gana la tuya y la otra se queda sin él.
+- La paleta y la barra inferior muestran el atajo vigente; algunos avisos (`⌘I`, `⌥⌘Z`,
+  `⌘Intro`) siguen nombrando el original.
+
 ## Editor de línea e historial
 
 Con zsh, la línea se edita en Beerminal. El historial se guarda en

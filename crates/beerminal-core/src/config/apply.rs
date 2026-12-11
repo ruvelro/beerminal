@@ -2,6 +2,7 @@
 
 use super::settings::{AiProviderKind, Config, RemotePolicy};
 use super::value::{ConfigError, ConfigValue};
+use crate::keys::BindingError;
 use crate::snippet::Snippet;
 use crate::theme::ThemeName;
 
@@ -67,9 +68,10 @@ impl Config {
             "session.restore" => self.restore_session = flag(key, value)?,
             "tabs.always_show_bar" => self.tab_bar_always = flag(key, value)?,
             "status_bar.show" => self.status_bar = flag(key, value)?,
-            _ => match key.strip_prefix("snippets.") {
-                Some(name) => self.add_snippet(key, name, value)?,
-                None => return Err(ConfigError::UnknownKey(key.to_owned())),
+            _ => match (key.strip_prefix("snippets."), key.strip_prefix("keys.")) {
+                (Some(name), _) => self.add_snippet(key, name, value)?,
+                (None, Some(action)) => self.bind_key(key, action, value)?,
+                (None, None) => return Err(ConfigError::UnknownKey(key.to_owned())),
             },
         }
         Ok(())
@@ -77,6 +79,21 @@ impl Config {
 }
 
 impl Config {
+    /// Gives `action` the shortcut written in `value`.
+    fn bind_key(
+        &mut self,
+        key: &str,
+        action: &str,
+        value: &ConfigValue,
+    ) -> Result<(), ConfigError> {
+        self.shortcuts.bind(action, text(key, value)?).map_err(|error| match error {
+            BindingError::UnknownAction => ConfigError::UnknownKey(key.to_owned()),
+            BindingError::BadChord => {
+                ConfigError::invalid(key, "a shortcut with Command, such as \"cmd+shift+d\"")
+            }
+        })
+    }
+
     /// Adds the snippet `name`, replacing one with the same name.
     fn add_snippet(
         &mut self,
@@ -234,9 +251,23 @@ fn shell_program(key: &str, value: &ConfigValue) -> Result<String, ConfigError> 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::keys::AppCommand;
 
     fn text_value(raw: &str) -> ConfigValue {
         ConfigValue::Text(raw.to_owned())
+    }
+
+    #[test]
+    fn shortcuts_are_changed_by_action_name() {
+        let mut config = Config::default();
+        config.apply("keys.new_tab", &text_value("cmd+shift+n")).unwrap();
+        assert_eq!(config.shortcuts.label(AppCommand::NewTab).as_deref(), Some("⇧⌘N"));
+        assert!(matches!(
+            config.apply("keys.fly", &text_value("cmd+x")),
+            Err(ConfigError::UnknownKey(_))
+        ));
+        assert!(config.apply("keys.copy", &text_value("ctrl+c")).is_err());
+        assert!(config.apply("keys.copy", &ConfigValue::Flag(true)).is_err());
     }
 
     #[test]

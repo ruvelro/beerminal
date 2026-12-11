@@ -102,9 +102,9 @@ impl Running {
         let themes = self.settings_source.theme_names().into_iter().map(|name| {
             item(format!("{PALETTE_THEME} {}", name.as_str()), PaletteCommand::Theme(name))
         });
-        let actions = palette_actions()
+        let actions = palette_actions(&self.settings.config.shortcuts)
             .into_iter()
-            .map(|(label, command)| item(label.to_owned(), PaletteCommand::App(command)));
+            .map(|(label, command)| item(label, PaletteCommand::App(command)));
         // Connections go last: there can be many and they are found by typing.
         snippets.chain(actions).chain(themes).chain(connections).collect()
     }

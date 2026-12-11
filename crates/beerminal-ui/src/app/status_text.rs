@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use beerminal_core::keys::AppCommand;
+use beerminal_core::keys::{AppCommand, Shortcuts};
 
 pub(super) const AI_OFF: &str = "IA desactivada · configurar";
 pub(super) const AUTOMATIC_ON: &str = "auto: sí";
@@ -11,11 +11,19 @@ pub(super) const AUTOMATIC_OFF: &str = "auto: no";
 /// The shortcuts shown as buttons, in order; the last ones give way
 /// first when the window is narrow. The assistant has its own piece.
 pub(super) const SHORTCUTS: [(AppCommand, &str); 4] = [
-    (AppCommand::Palette, "⌘P paleta"),
-    (AppCommand::Settings, "⌘, ajustes"),
-    (AppCommand::Find, "⌘F buscar"),
-    (AppCommand::NewTab, "⌘T pestaña"),
+    (AppCommand::Palette, "paleta"),
+    (AppCommand::Settings, "ajustes"),
+    (AppCommand::Find, "buscar"),
+    (AppCommand::NewTab, "pestaña"),
 ];
+
+/// A button of the bar: the shortcut it has now and what it does.
+pub(super) fn shortcut(shortcuts: &Shortcuts, command: AppCommand, name: &str) -> String {
+    match shortcuts.label(command) {
+        Some(keys) => format!("{keys} {name}"),
+        None => name.to_owned(),
+    }
+}
 
 pub(super) fn ai_idle(label: &str) -> String {
     format!("✦ {label}")

@@ -1,8 +1,6 @@
 //! Keyboard handling: application shortcuts, notices and program input.
 
-use beerminal_core::keys::{
-    app_command, encode_key, AppCommand, Key, KeyPress, Modifiers, NamedKey,
-};
+use beerminal_core::keys::{encode_key, AppCommand, Key, KeyPress, Modifiers, NamedKey};
 use beerminal_core::ports::ScrollRequest;
 use beerminal_core::screen::SplitDirection;
 use winit::event::{ElementState, KeyEvent};
@@ -45,7 +43,7 @@ impl Running {
         if self.assistant_key(&press)? {
             return Ok(false);
         }
-        if let Some(command) = app_command(&press) {
+        if let Some(command) = self.settings.config.shortcuts.command(&press) {
             return self.run_command(command);
         }
         if let Some(request) = scrollback_shortcut(press.key, press.modifiers) {

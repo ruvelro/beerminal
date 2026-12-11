@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use beerminal_core::block::Block;
 use beerminal_core::config::ConfigValue;
 use beerminal_core::diagnosis::git_branch;
-use beerminal_core::keys::AppCommand;
+use beerminal_core::keys::{AppCommand, Shortcuts};
 use beerminal_core::ports::FileSystem;
 use beerminal_core::screen::{Rgb, StatusBar, StatusSegment, StatusSide};
 use beerminal_core::shell::{ShellContext, ShellScope};
@@ -81,6 +81,7 @@ struct BarState<'a> {
     /// Whether failures are explained without being asked.
     automatic: bool,
     status: &'a TabStatus,
+    shortcuts: &'a Shortcuts,
     now: Instant,
 }
 
@@ -166,9 +167,10 @@ fn segments(state: &BarState<'_>, palette: &Palette) -> Vec<StatusSegment<Status
     if let Some(branch) = &status.branch {
         all.push(piece(text::branch(branch), colors.branch, StatusSide::Left, 3, None));
     }
-    for (command, label) in text::SHORTCUTS {
+    for (command, name) in text::SHORTCUTS {
         let hit = Some(StatusHit::Command(command));
-        all.push(piece(label.to_owned(), colors.muted, StatusSide::Center, 4, hit));
+        let label = text::shortcut(state.shortcuts, command, name);
+        all.push(piece(label, colors.muted, StatusSide::Center, 4, hit));
     }
     all.extend(result_piece(state, &colors));
     all
@@ -219,6 +221,7 @@ impl Running {
             label: self.tab.assistant.provider_label().unwrap_or_default(),
             automatic: self.settings.config.ai_automatic,
             status: &self.tab.status,
+            shortcuts: &self.settings.config.shortcuts,
             now,
         }
     }
@@ -295,7 +298,9 @@ mod tests {
     use super::*;
 
     fn state<'a>(phase: AssistPhase, status: &'a TabStatus, now: Instant) -> BarState<'a> {
-        BarState { phase, label: "ChatGPT".to_owned(), automatic: false, status, now }
+        static SHORTCUTS: std::sync::OnceLock<Shortcuts> = std::sync::OnceLock::new();
+        let shortcuts = SHORTCUTS.get_or_init(Shortcuts::default);
+        BarState { phase, label: "ChatGPT".to_owned(), automatic: false, status, shortcuts, now }
     }
 
     fn pieces(state: &BarState<'_>) -> Vec<StatusSegment<StatusHit>> {
