@@ -33,6 +33,8 @@ pub struct DataPaths {
     pub patch_backups: PathBuf,
     /// The tabs open when the window was last closed.
     pub window_state: PathBuf,
+    /// Beerminal's copy of the Starship configuration, when it changes it.
+    pub starship_config: PathBuf,
     /// The ChatGPT sign-in (owner-only file).
     pub chatgpt_credentials: PathBuf,
 }
@@ -47,6 +49,7 @@ impl DataPaths {
             history_db: data.join("history.db"),
             patch_backups: data.join("backups"),
             window_state: data.join("window-state"),
+            starship_config: data.join("shell").join("starship.toml"),
             chatgpt_credentials: data.join("chatgpt.json"),
         }
     }

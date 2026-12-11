@@ -54,6 +54,10 @@ lines_before_output = 1 # líneas en blanco entre el comando y su respuesta, de 
 lines_after_output = 1  # líneas en blanco entre la respuesta y el siguiente prompt, de 0 a 3
                         # las dos se aplican a las sesiones nuevas
 
+[prompt]
+hide_gcloud = false     # true: quita Google Cloud («on ☁️») de un prompt de Starship;
+                        # se aplica a las sesiones nuevas
+
 [theme]
 name = "beerminal-dark" # tema fijo
 follow_system = false   # true: usa `dark` o `light` según el modo de macOS
@@ -283,6 +287,10 @@ Cuando un comando falla aparece `✗ código N · ⌘I: explicar con IA`. Al pul
   no imprime nada deja solo las de arriba. Si tu prompt ya añade la suya (`add_newline` de
   Starship), pon a 0 la de abajo. El antiguo `blocks.spacing = true|false` se sigue leyendo y
   equivale a poner las dos a 1 o a 0.
+- `prompt.hide_gcloud` solo afecta a Starship. Tu `starship.toml` no se toca: Beerminal guarda
+  una copia con `[gcloud] disabled = true` en `~/Library/Application Support/beerminal/shell/` y
+  la indica a sus shells con `STARSHIP_CONFIG`; la copia se rehace al abrir cada pestaña. No tiene
+  efecto si tu `.zshrc` define `STARSHIP_CONFIG` por su cuenta, ni en los servidores.
 - Todo el texto usa un mismo tamaño de letra: la pantalla es una rejilla de celdas iguales, así
   que la línea del comando y su respuesta no pueden tener tamaños distintos. Lo que las separa es
   `font.line_height` (aire entre líneas) y las líneas en blanco de arriba.

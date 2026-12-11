@@ -12,9 +12,9 @@ use beerminal_core::ports::{
     WindowStateStore,
 };
 use beerminal_infra::{
-    enable_key_repeat, install_files, BackedUpWriter, BackgroundHistory, BoundedFileSystem,
-    ConfigPaths, DataPaths, FileSettings, FileWindowState, KeychainSecrets, LocalFileSystem,
-    SqliteHistory, SystemClipboard, SystemNotifier, SystemOpener,
+    enable_key_repeat, install_files, starship_without, BackedUpWriter, BackgroundHistory,
+    BoundedFileSystem, ConfigPaths, DataPaths, FileSettings, FileWindowState, KeychainSecrets,
+    LocalFileSystem, SqliteHistory, SystemClipboard, SystemNotifier, SystemOpener,
 };
 use beerminal_term::{
     integration_files, BlockSpacing, IntegrationPaths, PtySession, SessionOptions, ShellCommand,
@@ -38,6 +38,7 @@ fn main() -> ExitCode {
 
     let integration = install_integration(home.as_deref());
     let history_factory = history_factory(home.as_deref());
+    let starship = StarshipPaths::of_user(home.as_deref());
     let ui_home = home.clone();
     let data_home = home.clone();
 
@@ -46,6 +47,9 @@ fn main() -> ExitCode {
         let mut shell = ShellCommand::login(shell_path, home.clone());
         if let Some(directory) = request.working_directory.filter(|path| path.is_dir()) {
             shell.working_directory = Some(directory);
+        }
+        if request.config.prompt_hide_gcloud {
+            shell.env.extend(starship.without_gcloud());
         }
         let options = SessionOptions {
             scrollback_lines: request.config.scrollback_lines,
@@ -96,6 +100,34 @@ fn main() -> ExitCode {
             eprintln!("beerminal: {error}");
             ExitCode::FAILURE
         }
+    }
+}
+
+/// Where Starship's configuration is read from and where Beerminal keeps
+/// its own copy of it.
+struct StarshipPaths {
+    /// The user's: `$STARSHIP_CONFIG`, or its usual place.
+    source: Option<PathBuf>,
+    copy: Option<PathBuf>,
+}
+
+impl StarshipPaths {
+    const VARIABLE: &str = "STARSHIP_CONFIG";
+
+    fn of_user(home: Option<&Path>) -> Self {
+        let chosen = std::env::var_os(Self::VARIABLE).map(PathBuf::from);
+        let usual = home.map(|home| home.join(".config").join("starship.toml"));
+        let copy = home.map(|home| DataPaths::under_home(home).starship_config);
+        // Started from one of its own shells, the variable names the copy.
+        let source = chosen.filter(|path| Some(path) != copy.as_ref()).or(usual);
+        Self { source, copy }
+    }
+
+    /// The variable that makes a new shell's Starship prompt leave Google
+    /// Cloud out; nothing if the copy cannot be written.
+    fn without_gcloud(&self) -> Option<(String, String)> {
+        let copy = starship_without("gcloud", self.source.as_deref(), self.copy.as_deref()?)?;
+        Some((Self::VARIABLE.to_owned(), copy.to_string_lossy().into_owned()))
     }
 }
 
