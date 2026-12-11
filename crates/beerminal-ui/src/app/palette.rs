@@ -4,7 +4,7 @@ use beerminal_core::keys::{AppCommand, Key, KeyPress, NamedKey};
 use beerminal_core::palette::{Palette, PaletteItem};
 use beerminal_core::screen::{PanelLine, PanelTone};
 use beerminal_core::snippet::Snippet;
-use beerminal_core::theme::{builtin_theme, ThemeName, BUILTIN_THEME_NAMES};
+use beerminal_core::theme::ThemeName;
 
 use super::keyboard::typed_text;
 use super::messages::{
@@ -99,13 +99,12 @@ impl Running {
             let label = format!("{PALETTE_SSH} {}", entry.command);
             item(label, PaletteCommand::Line(entry.command.clone()))
         });
-        let themes =
-            BUILTIN_THEME_NAMES.iter().filter_map(|name| ThemeName::parse(name)).map(|name| {
-                item(format!("{PALETTE_THEME} {}", name.as_str()), PaletteCommand::Theme(name))
-            });
-        let actions = palette_actions()
+        let themes = self.settings_source.theme_names().into_iter().map(|name| {
+            item(format!("{PALETTE_THEME} {}", name.as_str()), PaletteCommand::Theme(name))
+        });
+        let actions = palette_actions(&self.settings.config.shortcuts)
             .into_iter()
-            .map(|(label, command)| item(label.to_owned(), PaletteCommand::App(command)));
+            .map(|(label, command)| item(label, PaletteCommand::App(command)));
         // Connections go last: there can be many and they are found by typing.
         snippets.chain(actions).chain(themes).chain(connections).collect()
     }
@@ -160,7 +159,10 @@ impl Running {
                 self.palette = Some(filling);
             }
             PaletteCommand::Line(line) => self.put_on_line(&line)?,
-            PaletteCommand::Theme(name) => self.preview_theme(builtin_theme(&name)),
+            PaletteCommand::Theme(name) => {
+                let theme = self.settings_source.theme(&name);
+                self.preview_theme(theme);
+            }
             PaletteCommand::App(command) => return self.run_command(command),
         }
         Ok(false)

@@ -12,7 +12,18 @@ fi
 version="$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)"
 app="target/Beerminal.app"
 
-cargo build --release --bin beerminal
+# BEERMINAL_UNIVERSAL=1 builds for Apple Silicon and Intel in one program.
+if [ "${BEERMINAL_UNIVERSAL:-}" = 1 ]; then
+    for target in aarch64-apple-darwin x86_64-apple-darwin; do
+        cargo build --release --bin beerminal --target "$target"
+    done
+    mkdir -p target/release
+    lipo -create -output target/release/beerminal \
+        target/aarch64-apple-darwin/release/beerminal \
+        target/x86_64-apple-darwin/release/beerminal
+else
+    cargo build --release --bin beerminal
+fi
 
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS"
@@ -40,7 +51,14 @@ cat > "$app/Contents/Info.plist" <<PLIST
 </plist>
 PLIST
 
-# Ad-hoc signature: enough to run locally; distribution needs a real identity.
-codesign --force --sign - "$app" >/dev/null 2>&1 || echo "warning: could not sign $app"
+# Without an identity the signature is ad hoc: enough to run on this Mac,
+# but other Macs will warn that the developer cannot be checked.
+# BEERMINAL_SIGN_IDENTITY="Developer ID Application: …" signs for distribution.
+identity="${BEERMINAL_SIGN_IDENTITY:-}"
+if [ -n "$identity" ]; then
+    codesign --force --options runtime --timestamp --sign "$identity" "$app"
+else
+    codesign --force --sign - "$app" >/dev/null 2>&1 || echo "warning: could not sign $app"
+fi
 
 echo "Built $app"

@@ -23,6 +23,7 @@ mod starship_config;
 mod text_file;
 mod theme_file;
 mod theme_import;
+mod theme_library;
 mod window_state;
 
 pub use background_history::BackgroundHistory;

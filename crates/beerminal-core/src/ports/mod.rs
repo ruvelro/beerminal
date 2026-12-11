@@ -12,6 +12,7 @@ mod remote_hosts;
 mod secrets;
 mod settings;
 mod terminal;
+mod update;
 mod window_state;
 
 pub use ai::{AiError, AiProvider, AiRequest};
@@ -29,4 +30,5 @@ pub use terminal::{
     CellSide, EventSink, FindDirection, ScrollRequest, SelectionKind, SessionError, SessionEvent,
     TerminalSession,
 };
+pub use update::{newer_version, NoUpdates, UpdateChecker};
 pub use window_state::{NoWindowState, SavedTab, WindowStateStore};

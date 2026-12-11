@@ -55,8 +55,8 @@ lines_after_output = 1  # líneas en blanco entre la respuesta y el siguiente pr
                         # las dos se aplican a las sesiones nuevas
 
 [prompt]
-hide_gcloud = false     # true: quita Google Cloud («on ☁️») de un prompt de Starship;
-                        # se aplica a las sesiones nuevas
+hide_modules = ""       # módulos de Starship que no quieres en el prompt, con comas:
+                        # "gcloud, aws, kubernetes". Se aplica a las sesiones nuevas
 
 [theme]
 name = "beerminal-dark" # tema fijo
@@ -96,6 +96,10 @@ sound = true            # sonido de alerta de macOS cuando un programa hace sona
 [session]
 restore = true          # reabrir las pestañas (y sus directorios) de la última vez
 
+[updates]
+check = false           # true: al abrir, pregunta a GitHub si hay una versión nueva y avisa.
+                        # Es lo único que Beerminal envía por su cuenta; no instala nada
+
 [tabs]
 always_show_bar = true  # false: ocultar la barra de pestañas mientras solo haya una
 
@@ -133,6 +137,12 @@ ansi = [
 
 ### Temas de Alacritty y de iTerm2
 
+La forma rápida: **arrastra el archivo del tema a la ventana** (`.itermcolors`, o un `.toml` de
+Alacritty o de Beerminal). Se comprueba, se copia a tu carpeta `themes` con un nombre sacado del
+del archivo (`Solarized Dark.itermcolors` → `solarized-dark`) y pasa a ser el tema en uso. No se
+copia nada que no sea un tema válido, ni se pisa otro tema tuyo con el mismo nombre. La paleta
+(`⌘P`) lista también tus temas. A mano funciona igual:
+
 No hace falta convertirlos: copia el archivo a `~/.config/beerminal/themes/` con un nombre
 válido y úsalo por ese nombre.
 
@@ -153,8 +163,8 @@ calcula a partir del fondo y el texto. Si existen `nombre.toml` y `nombre.itermc
 | ⌘+ / ⌘− / ⌘0 | Aumentar, reducir o restablecer el tamaño de letra |
 | ⌘T | Pestaña nueva, en el directorio de la actual |
 | ⌃Tab / ⌃⇧Tab · ⇧⌘] / ⇧⌘[ | Pestaña siguiente / anterior |
-| ⌘D / ⇧⌘D | Dividir la pestaña: otro terminal a la derecha / debajo |
-| ⌘] / ⌘[ | Panel siguiente / anterior (o un clic en él) |
+| ⌘D / ⇧⌘D | Dividir el panel actual: otro terminal a su derecha / debajo |
+| ⌘] / ⌘[ | Panel siguiente / anterior (o un clic en él). La línea entre paneles se arrastra |
 | ⌘1 … ⌘9 | Ir a la pestaña con ese número (también con clic en la barra) |
 | ⌘W | Cerrar la pestaña (o el panel con el teclado); si es la única, queda una nueva |
 | Clic en `+` / en `×` / botón central | Pestaña nueva / cerrar esa pestaña |
@@ -168,6 +178,28 @@ calcula a partir del fondo y el texto. Si existen `nombre.toml` y `nombre.itermc
 | Doble / triple clic | Seleccionar palabra / línea |
 | ⇧+arrastrar | Seleccionar texto aunque el programa capture el ratón |
 | Arrastrar más allá del borde | La selección sigue y el historial de pantalla se desplaza, más rápido cuanto más lejos |
+
+### Cambiar los atajos
+
+En `config.toml`, una línea por acción en la tabla `[keys]`. Se aplican al guardar el archivo.
+
+```toml
+[keys]
+new_tab = "cmd+shift+n"   # la acción deja de responder a ⌘T
+split_right = "cmd+e"
+find = ""                  # sin atajo
+```
+
+- **Acciones:** `copy`, `paste`, `close`, `new_tab`, `next_tab`, `previous_tab`, `split_right`,
+  `split_down`, `next_pane`, `previous_pane`, `find`, `palette`, `settings`, `diagnose`,
+  `undo_patch`, `zoom_in`, `zoom_out`, `zoom_reset`. `⌘1`…`⌘9` no se cambian.
+- **Teclas:** modificadores `cmd`, `ctrl`, `alt` (u `opt`) y `shift`, y después un carácter o
+  `enter`, `tab`, `space`, `backspace`, `delete`, `escape`, `up`, `down`, `left`, `right`, `home`,
+  `end`, `pageup`, `pagedown`, `f1`…`f12`. `cmd` es obligatorio, para no quitarle teclas a los
+  programas del terminal.
+- Si das a una acción el atajo de otra, gana la tuya y la otra se queda sin él.
+- La paleta y la barra inferior muestran el atajo vigente; algunos avisos (`⌘I`, `⌥⌘Z`,
+  `⌘Intro`) siguen nombrando el original.
 
 ## Editor de línea e historial
 
@@ -289,8 +321,9 @@ Cuando un comando falla aparece `✗ código N · ⌘I: explicar con IA`. Al pul
   no imprime nada deja solo las de arriba. Si tu prompt ya añade la suya (`add_newline` de
   Starship), pon a 0 la de abajo. El antiguo `blocks.spacing = true|false` se sigue leyendo y
   equivale a poner las dos a 1 o a 0.
-- `prompt.hide_gcloud` solo afecta a Starship. Tu `starship.toml` no se toca: Beerminal guarda
-  una copia con `[gcloud] disabled = true` en `~/Library/Application Support/beerminal/shell/` y
+- `prompt.hide_modules` solo afecta a Starship (los nombres son los de sus módulos: `gcloud`
+  es el «on ☁️», `aws`, `kubernetes`, `nodejs`, `python`, `docker_context`…). Tu `starship.toml` no se toca: Beerminal guarda
+  una copia con esos módulos desactivados en `~/Library/Application Support/beerminal/shell/` y
   la indica a sus shells con `STARSHIP_CONFIG`; la copia se rehace al abrir cada pestaña. No tiene
   efecto si tu `.zshrc` define `STARSHIP_CONFIG` por su cuenta, ni en los servidores.
 - Todo el texto usa un mismo tamaño de letra: la pantalla es una rejilla de celdas iguales, así

@@ -35,6 +35,7 @@ mod status;
 mod status_text;
 mod tab;
 mod tabs;
+mod updates;
 
 use std::time::Instant;
 
@@ -67,6 +68,8 @@ pub(crate) enum AppEvent {
     KeyStored(Result<(), String>),
     /// What credentials there are for a provider, looked up in the background.
     Credentials(Credentials),
+    /// A version newer than this one has been published.
+    NewVersion(String),
 }
 
 /// Opens the terminal window and blocks until it is closed.
@@ -165,6 +168,10 @@ impl ApplicationHandler<AppEvent> for App {
                 running.credentials_checked(credentials);
                 Ok(())
             }
+            AppEvent::NewVersion(version) => {
+                running.new_version(&version);
+                Ok(())
+            }
             AppEvent::Session(tab, event) => running.session_event(tab, event).map(|close| {
                 if close {
                     event_loop.exit();
@@ -213,6 +220,7 @@ impl ApplicationHandler<AppEvent> for App {
             }
             WindowEvent::MouseInput { state, button, .. } => running.mouse_button(state, button),
             WindowEvent::MouseWheel { delta, .. } => running.wheel(delta),
+            WindowEvent::DroppedFile(file) => running.file_dropped(&file),
             WindowEvent::Focused(focused) => running.focus_changed(focused),
             WindowEvent::ThemeChanged(theme) => running.system_theme_changed(theme),
             _ => Ok(()),

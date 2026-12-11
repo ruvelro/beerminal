@@ -1,4 +1,4 @@
-//! A copy of the user's Starship configuration with one module turned off.
+//! A copy of the user's Starship configuration with some modules turned off.
 //!
 //! Starship has no switch for a module other than its configuration file,
 //! which belongs to the user and is never edited: Beerminal writes a copy
@@ -12,18 +12,25 @@ use crate::atomic_write::{write_atomically, Access};
 /// A configuration larger than this is not Starship's.
 const MAX_CONFIG_BYTES: u64 = 1024 * 1024;
 
-/// Writes to `target` what `source` says plus `module` disabled, and returns
+/// Writes to `target` what `source` says plus `modules` disabled, and returns
 /// `target`. `None`, with nothing written, if that cannot be done safely:
 /// the prompt then stays as the user has it.
 #[must_use]
-pub fn starship_without(module: &str, source: Option<&Path>, target: &Path) -> Option<PathBuf> {
+pub fn starship_without(
+    modules: &[String],
+    source: Option<&Path>,
+    target: &Path,
+) -> Option<PathBuf> {
     let original = match source.filter(|path| path.is_file()) {
         Some(path) if fs::metadata(path).ok()?.len() > MAX_CONFIG_BYTES => return None,
         Some(path) => fs::read_to_string(path).ok()?,
         // Without a file Starship uses its defaults: only the module is said.
         None => String::new(),
     };
-    let changed = disable_module(&original, module)?;
+    let mut changed = original;
+    for module in modules {
+        changed = disable_module(&changed, module)?;
+    }
     fs::create_dir_all(target.parent()?).ok()?;
     write_atomically(target, changed.as_bytes(), Access::Private).ok()?;
     Some(target.to_owned())
@@ -118,20 +125,17 @@ mod tests {
         fs::write(&source, "add_newline = false\n").unwrap();
         let target = dir.join("data").join("starship.toml");
 
-        assert_eq!(starship_without("gcloud", Some(&source), &target), Some(target.clone()));
+        let hidden = ["gcloud".to_owned(), "aws".to_owned()];
+        assert_eq!(starship_without(&hidden, Some(&source), &target), Some(target.clone()));
         assert_eq!(fs::read_to_string(&source).unwrap(), "add_newline = false\n");
         let copy = fs::read_to_string(&target).unwrap();
-        assert!(
-            copy.starts_with("add_newline = false\n") && is_disabled(&copy, "gcloud"),
-            "{copy}"
-        );
+        assert!(copy.starts_with("add_newline = false\n"), "{copy}");
+        assert!(is_disabled(&copy, "gcloud") && is_disabled(&copy, "aws"), "{copy}");
 
         // No file of the user's: Starship's defaults, minus the module.
         let alone = dir.join("alone.toml");
-        assert_eq!(
-            starship_without("gcloud", Some(&dir.join("none")), &alone),
-            Some(alone.clone())
-        );
+        let missing = dir.join("none");
+        assert_eq!(starship_without(&hidden[..1], Some(&missing), &alone), Some(alone.clone()));
         assert!(is_disabled(&fs::read_to_string(&alone).unwrap(), "gcloud"));
         let _ = fs::remove_dir_all(&dir);
     }

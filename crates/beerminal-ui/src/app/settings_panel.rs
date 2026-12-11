@@ -263,9 +263,16 @@ impl SettingsPanel {
         match row {
             Row::ApiKey => text::key_status(config.ai_provider, self.key_stored).to_owned(),
             Row::Account => self.account.clone().unwrap_or_else(|| text::NO_ACCOUNT.to_owned()),
-            Row::Setting(setting) => {
-                config.value_of(setting.key).map(|value| text::shown(&value)).unwrap_or_default()
-            }
+            Row::Setting(setting) => match config.value_of(setting.key) {
+                Some(ConfigValue::Text(hidden)) if setting.key == "prompt.hide_modules" => {
+                    if hidden.is_empty() {
+                        text::NO_MODULES.to_owned()
+                    } else {
+                        hidden
+                    }
+                }
+                value => value.map(|value| text::shown(&value)).unwrap_or_default(),
+            },
         }
     }
 
@@ -278,6 +285,9 @@ impl SettingsPanel {
             (Some(Row::ApiKey), true) => text::KEY_HINT,
             (Some(Row::Setting(setting)), true) if setting.optional => text::OPTIONAL_HINT,
             (_, true) => text::EDIT_HINT,
+            (Some(Row::Setting(setting)), _) if setting.key == "prompt.hide_modules" => {
+                text::MODULES_HINT
+            }
             (Some(Row::Setting(setting)), false) if setting.key.starts_with("theme.") => {
                 text::THEME_HINT
             }

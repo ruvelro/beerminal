@@ -1,17 +1,17 @@
-//! The panes of a tab: several terminals sharing the window, side by side
-//! or stacked.
+//! The panes of a tab: several terminals sharing the window, each split
+//! halving the place of one of them.
 
 use std::path::PathBuf;
 
 use beerminal_core::screen::{
-    pane_areas, panes_fit, Color, GridPoint, GridSize, PaneArea, SplitDirection,
+    can_halve, halves, Color, GridPoint, GridSize, PaneArea, PaneTree, SplitDirection, EVEN_SPLIT,
 };
 use beerminal_core::theme::Palette;
 
-use super::messages::{SPLIT_NO_ROOM, SPLIT_OTHER_DIRECTION};
+use super::messages::SPLIT_NO_ROOM;
 use super::notice::Notice;
 use super::running::Running;
-use super::tab::{Tab, TabId};
+use super::tab::{TabGroup, TabId};
 use crate::error::UiError;
 
 /// The muted color of the theme, for the lines between panes.
@@ -24,106 +24,104 @@ pub(super) enum PaneHit {
     Focused(GridPoint),
     /// Another pane of the tab.
     Other(TabId),
-    /// The line between two panes.
-    Divider,
+    /// A line between panes: which one, and of what kind of split.
+    Divider(usize, SplitDirection),
 }
 
 impl Running {
-    /// The panes of the shown tab, in the order they are laid out.
-    fn panes(&self) -> impl Iterator<Item = &Tab> {
-        let group = self.tab.group;
-        self.ordered_tabs().filter(move |tab| tab.group == group)
+    /// The whole room for terminals.
+    fn room(&self) -> PaneArea {
+        PaneArea { origin: GridPoint { col: 0, row: 0 }, size: self.grid }
+    }
+
+    /// How the tab `group` is split, if it has more than one pane.
+    pub(super) fn tree_of(&self, group: TabGroup) -> Option<&PaneTree<TabId>> {
+        self.layouts.iter().find(|(owner, _)| *owner == group).map(|(_, tree)| tree)
     }
 
     /// Where each pane of the shown tab goes in the room for terminals.
     fn pane_layout(&self) -> Vec<(TabId, PaneArea)> {
-        let ids: Vec<TabId> = self.panes().map(|tab| tab.id).collect();
-        let areas = pane_areas(self.grid, self.tab.direction, ids.len());
-        ids.into_iter().zip(areas).collect()
+        match self.tree_of(self.tab.group) {
+            Some(tree) => {
+                tree.areas(self.room()).into_iter().map(|(id, area)| (*id, area)).collect()
+            }
+            None => vec![(self.tab.id, self.room())],
+        }
     }
 
     /// The size every terminal must have: those of a tab share the room.
     pub(super) fn pane_sizes(&self) -> Vec<(TabId, GridSize)> {
-        let mut sizes = Vec::with_capacity(self.others.len() + 1);
-        let tabs: Vec<&Tab> = self.ordered_tabs().collect();
-        for panes in tabs.chunk_by(|one, next| one.group == next.group) {
-            let areas = pane_areas(self.grid, panes[0].direction, panes.len());
-            sizes.extend(panes.iter().zip(areas).map(|(pane, area)| (pane.id, area.size)));
-        }
+        let split = self.layouts.iter().flat_map(|(_, tree)| tree.areas(self.room()));
+        let mut sizes: Vec<(TabId, GridSize)> = split.map(|(id, area)| (*id, area.size)).collect();
+        let alone: Vec<TabId> = self
+            .ordered_tabs()
+            .filter(|tab| self.tree_of(tab.group).is_none())
+            .map(|tab| tab.id)
+            .collect();
+        sizes.extend(alone.into_iter().map(|id| (id, self.grid)));
         sizes
     }
 
-    /// Opens another terminal next to the current one, in the same tab and
-    /// directory, and gives it the keyboard.
+    /// Splits the place of the current terminal in two and opens another
+    /// in the new half, in the same directory, with the keyboard.
     pub(super) fn split(&mut self, direction: SplitDirection) -> Result<(), UiError> {
-        let refusal = self.split_refusal(direction);
-        if let Some(reason) = refusal {
-            self.tab.notice = Some(Notice::info(reason.to_owned()));
+        if !self.can_split(direction) {
+            self.tab.notice = Some(Notice::info(SPLIT_NO_ROOM.to_owned()));
             self.request_redraw();
             return Ok(());
         }
-        self.split_in(direction, self.tab.cwd.clone())
+        self.split_in(direction, EVEN_SPLIT, self.tab.cwd.clone())
     }
 
-    /// Why the shown tab cannot get another pane in `direction`, if so.
-    fn split_refusal(&self, direction: SplitDirection) -> Option<&'static str> {
-        let count = self.panes().count();
-        if count > 1 && self.tab.direction != direction {
-            Some(SPLIT_OTHER_DIRECTION)
-        } else if !panes_fit(self.grid, direction, count + 1) {
-            Some(SPLIT_NO_ROOM)
-        } else {
-            None
-        }
+    /// Whether the current terminal has room for another next to it.
+    pub(super) fn can_split(&self, direction: SplitDirection) -> bool {
+        self.focused_area().is_some_and(|area| can_halve(area, direction))
     }
 
-    /// Reopens the panes a tab had after its first, one per directory; those
-    /// the window has no room for now are left out.
-    pub(super) fn restore_panes(
+    fn focused_area(&self) -> Option<PaneArea> {
+        let layout = self.pane_layout();
+        layout.into_iter().find(|(id, _)| *id == self.tab.id).map(|(_, area)| area)
+    }
+
+    /// Like [`Running::split`], with the current terminal keeping
+    /// `permille` of its place and the new one starting in `directory`.
+    pub(super) fn split_in(
         &mut self,
         direction: SplitDirection,
-        directories: Vec<PathBuf>,
-    ) -> Result<(), UiError> {
-        for directory in directories {
-            if self.split_refusal(direction).is_none() {
-                self.split_in(direction, Some(directory))?;
-            }
-        }
-        Ok(())
-    }
-
-    fn split_in(
-        &mut self,
-        direction: SplitDirection,
+        permille: u16,
         directory: Option<PathBuf>,
     ) -> Result<(), UiError> {
-        let count = self.panes().count();
-        let place = self.panes().position(|pane| pane.id == self.tab.id).unwrap_or(0) + 1;
-        let areas = pane_areas(self.grid, direction, count + 1);
-        let size = areas.get(place).map_or(self.grid, |area| area.size);
-        let mut pane = self.spawn_tab(directory.filter(|path| path.is_dir()), size)?;
+        let area = self.focused_area().unwrap_or_else(|| self.room());
+        let (_, place) = halves(area, direction, permille);
+        let mut pane = self.spawn_tab(directory, place.size)?;
         let group = self.tab.group;
         pane.group = group;
-        for tab in self.all_tabs().filter(|tab| tab.group == group) {
-            tab.direction = direction;
-        }
-        pane.direction = direction;
+        let tree = self.take_tree(group).unwrap_or(PaneTree::Leaf(self.tab.id));
+        self.layouts.push((group, tree.with_split(&self.tab.id, direction, permille, pane.id)));
         self.show_new(pane)
+    }
+
+    fn take_tree(&mut self, group: TabGroup) -> Option<PaneTree<TabId>> {
+        let index = self.layouts.iter().position(|(owner, _)| *owner == group)?;
+        Some(self.layouts.swap_remove(index).1)
+    }
+
+    /// The terminal `id` of the tab `group` is gone: its neighbour takes
+    /// its place.
+    pub(super) fn pane_closed(&mut self, group: TabGroup, id: TabId) {
+        let rest = self.take_tree(group).and_then(|tree| tree.without(&id));
+        if let Some(tree @ PaneTree::Split(_)) = rest {
+            self.layouts.push((group, tree));
+        }
     }
 
     /// Moves the keyboard `steps` panes forward in the shown tab (negative:
     /// back), going round.
     pub(super) fn cycle_pane(&mut self, steps: isize) -> Result<(), UiError> {
-        let group = self.tab.group;
-        let places: Vec<usize> = self
-            .ordered_tabs()
-            .enumerate()
-            .filter(|(_, tab)| tab.group == group)
-            .map(|(place, _)| place)
-            .collect();
-        let current = places.iter().position(|place| *place == self.position).unwrap_or(0);
-        let target = (current as isize + steps).rem_euclid(places.len() as isize) as usize;
-        self.focus_at(places[target])
+        let panes: Vec<TabId> = self.pane_layout().into_iter().map(|(id, _)| id).collect();
+        let current = panes.iter().position(|id| *id == self.tab.id).unwrap_or(0);
+        let target = (current as isize + steps).rem_euclid(panes.len() as isize) as usize;
+        self.focus_pane(panes[target])
     }
 
     /// Gives the keyboard to the terminal `id`. Unknown ones are ignored.
@@ -142,8 +140,34 @@ impl Running {
         if dragging || own.contains(point) {
             return PaneHit::Focused(own.nearest(point));
         }
-        let other = layout.iter().find(|(_, area)| area.contains(point));
-        other.map_or(PaneHit::Divider, |(id, _)| PaneHit::Other(*id))
+        if let Some((id, _)) = layout.iter().find(|(_, area)| area.contains(point)) {
+            return PaneHit::Other(*id);
+        }
+        let dividers = self.tree_of(self.tab.group).map(|tree| tree.dividers(self.room()));
+        let line = dividers.iter().flatten().enumerate().find(|(_, line)| line.contains(point));
+        // Between panes there are only lines.
+        line.map_or(PaneHit::Focused(own.nearest(point)), |(index, line)| {
+            PaneHit::Divider(index, line.direction)
+        })
+    }
+
+    /// Moves the line `divider` of the shown tab to `point`.
+    pub(super) fn drag_divider(&mut self, divider: usize, point: GridPoint) -> Result<(), UiError> {
+        let (group, room) = (self.tab.group, self.room());
+        let tree = self.layouts.iter_mut().find(|(owner, _)| *owner == group);
+        if tree.is_some_and(|(_, tree)| tree.drag(divider, room, point)) {
+            self.renderer.invalidate();
+            self.fit_grid()?;
+        }
+        Ok(())
+    }
+
+    /// Scrolls the pane `id` without giving it the keyboard.
+    pub(super) fn scroll_pane(&mut self, id: TabId, lines: i32) {
+        if let Some(pane) = self.others.iter().find(|pane| pane.id == id) {
+            pane.session.scroll(beerminal_core::ports::ScrollRequest::Lines(lines));
+            self.request_redraw();
+        }
     }
 
     /// With several panes, draws them all into the shared body and says so;
@@ -154,7 +178,7 @@ impl Running {
             return Ok(false);
         }
         self.body.reset(self.grid);
-        let (focused, direction) = (self.tab.id, self.tab.direction);
+        let focused = self.tab.id;
         for (id, area) in &layout {
             if *id == focused {
                 self.body.place(&self.tab.snapshot, *area, true);
@@ -165,8 +189,9 @@ impl Running {
                 self.body.place(&pane.snapshot, *area, false);
             }
         }
-        let areas: Vec<PaneArea> = layout.into_iter().map(|(_, area)| area).collect();
-        self.body.divide(&areas, direction, DIVIDER);
+        let room = self.room();
+        let dividers = self.tree_of(self.tab.group).map(|tree| tree.dividers(room));
+        self.body.divide(&dividers.unwrap_or_default(), DIVIDER);
         Ok(true)
     }
 }

@@ -2,6 +2,7 @@
 
 use super::settings::{AiProviderKind, Config, RemotePolicy};
 use super::value::{ConfigError, ConfigValue};
+use crate::keys::BindingError;
 use crate::snippet::Snippet;
 use crate::theme::ThemeName;
 
@@ -25,7 +26,15 @@ impl Config {
                 self.line_height =
                     number_in(key, value, Self::MIN_LINE_HEIGHT, Self::MAX_LINE_HEIGHT)?;
             }
-            "prompt.hide_gcloud" => self.prompt_hide_gcloud = flag(key, value)?,
+            "prompt.hide_modules" => self.prompt_hidden_modules = module_names(key, value)?,
+            // The first form of the setting above, for that module alone.
+            "prompt.hide_gcloud" => {
+                let hidden = flag(key, value)?;
+                self.prompt_hidden_modules.retain(|module| module != "gcloud");
+                if hidden {
+                    self.prompt_hidden_modules.push("gcloud".to_owned());
+                }
+            }
             "blocks.lines_before_output" => self.lines_before_output = spacing(key, value)?,
             "blocks.lines_after_output" => self.lines_after_output = spacing(key, value)?,
             // The first form of the two settings above: both or neither.
@@ -57,11 +66,13 @@ impl Config {
             }
             "bell.sound" => self.bell_sound = flag(key, value)?,
             "session.restore" => self.restore_session = flag(key, value)?,
+            "updates.check" => self.check_updates = flag(key, value)?,
             "tabs.always_show_bar" => self.tab_bar_always = flag(key, value)?,
             "status_bar.show" => self.status_bar = flag(key, value)?,
-            _ => match key.strip_prefix("snippets.") {
-                Some(name) => self.add_snippet(key, name, value)?,
-                None => return Err(ConfigError::UnknownKey(key.to_owned())),
+            _ => match (key.strip_prefix("snippets."), key.strip_prefix("keys.")) {
+                (Some(name), _) => self.add_snippet(key, name, value)?,
+                (None, Some(action)) => self.bind_key(key, action, value)?,
+                (None, None) => return Err(ConfigError::UnknownKey(key.to_owned())),
             },
         }
         Ok(())
@@ -69,6 +80,21 @@ impl Config {
 }
 
 impl Config {
+    /// Gives `action` the shortcut written in `value`.
+    fn bind_key(
+        &mut self,
+        key: &str,
+        action: &str,
+        value: &ConfigValue,
+    ) -> Result<(), ConfigError> {
+        self.shortcuts.bind(action, text(key, value)?).map_err(|error| match error {
+            BindingError::UnknownAction => ConfigError::UnknownKey(key.to_owned()),
+            BindingError::BadChord => {
+                ConfigError::invalid(key, "a shortcut with Command, such as \"cmd+shift+d\"")
+            }
+        })
+    }
+
     /// Adds the snippet `name`, replacing one with the same name.
     fn add_snippet(
         &mut self,
@@ -110,6 +136,26 @@ fn number_in(key: &str, value: &ConfigValue, min: f32, max: f32) -> Result<f32, 
         }
         _ => Err(out_of_range()),
     }
+}
+
+/// Names of Starship modules, separated by commas or spaces.
+fn module_names(key: &str, value: &ConfigValue) -> Result<Vec<String>, ConfigError> {
+    let invalid = || ConfigError::invalid(key, "module names such as \"gcloud, aws\"");
+    let is_name = |name: &&str| {
+        name.len() <= 40
+            && name.chars().all(|ch| ch.is_ascii_lowercase() || ch.is_ascii_digit() || ch == '_')
+    };
+    let listed = text(key, value)?.split([',', ' ']).filter(|name| !name.is_empty());
+    let mut names: Vec<String> = Vec::new();
+    for name in listed {
+        if !is_name(&name) || names.len() == Config::MAX_HIDDEN_MODULES {
+            return Err(invalid());
+        }
+        if !names.iter().any(|known| known == name) {
+            names.push(name.to_owned());
+        }
+    }
+    Ok(names)
 }
 
 /// A number of empty rows between the parts of a block.
@@ -206,9 +252,23 @@ fn shell_program(key: &str, value: &ConfigValue) -> Result<String, ConfigError> 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::keys::AppCommand;
 
     fn text_value(raw: &str) -> ConfigValue {
         ConfigValue::Text(raw.to_owned())
+    }
+
+    #[test]
+    fn shortcuts_are_changed_by_action_name() {
+        let mut config = Config::default();
+        config.apply("keys.new_tab", &text_value("cmd+shift+n")).unwrap();
+        assert_eq!(config.shortcuts.label(AppCommand::NewTab).as_deref(), Some("⇧⌘N"));
+        assert!(matches!(
+            config.apply("keys.fly", &text_value("cmd+x")),
+            Err(ConfigError::UnknownKey(_))
+        ));
+        assert!(config.apply("keys.copy", &text_value("ctrl+c")).is_err());
+        assert!(config.apply("keys.copy", &ConfigValue::Flag(true)).is_err());
     }
 
     #[test]

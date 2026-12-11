@@ -6,8 +6,8 @@ use std::sync::Arc;
 
 use beerminal_core::ports::{
     AiAccounts, AiProvider, Clipboard, EventSink, FileSystem, HistoryStore, Notifier, PatchWriter,
-    RemoteHostStore, SecretStore, SessionError, SettingsSource, TerminalSession, UrlOpener,
-    WindowStateStore,
+    RemoteHostStore, SecretStore, SessionError, SettingsSource, TerminalSession, UpdateChecker,
+    UrlOpener, WindowStateStore,
 };
 use beerminal_core::screen::{CellPixels, GridSize};
 use beerminal_core::theme::Palette;
@@ -48,6 +48,8 @@ pub struct Services {
     pub notifier: Box<dyn Notifier>,
     /// Remembers the open tabs between launches.
     pub window_state: Box<dyn WindowStateStore>,
+    /// Knows the latest published version; asked only if the user wants.
+    pub update_checker: Arc<dyn UpdateChecker>,
     pub ai_factory: AiFactory,
     /// Browser sign-in to the providers that offer it.
     pub ai_accounts: Arc<dyn AiAccounts>,

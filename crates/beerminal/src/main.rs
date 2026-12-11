@@ -48,9 +48,7 @@ fn main() -> ExitCode {
         if let Some(directory) = request.working_directory.filter(|path| path.is_dir()) {
             shell.working_directory = Some(directory);
         }
-        if request.config.prompt_hide_gcloud {
-            shell.env.extend(starship.without_gcloud());
-        }
+        shell.env.extend(starship.without(&request.config.prompt_hidden_modules));
         let options = SessionOptions {
             scrollback_lines: request.config.scrollback_lines,
             block_spacing: BlockSpacing {
@@ -85,6 +83,7 @@ fn main() -> ExitCode {
         remote_hosts: remote_hosts(data_home.as_deref()),
         notifier: Box::new(SystemNotifier),
         window_state: window_state(data_home.as_deref()),
+        update_checker: Arc::new(beerminal_ai::GitHubReleases),
         // Credentials are read only when a request is made.
         ai_factory: Box::new(move |config| ai_providers.provider(config)),
         ai_accounts: ai,
@@ -123,10 +122,13 @@ impl StarshipPaths {
         Self { source, copy }
     }
 
-    /// The variable that makes a new shell's Starship prompt leave Google
-    /// Cloud out; nothing if the copy cannot be written.
-    fn without_gcloud(&self) -> Option<(String, String)> {
-        let copy = starship_without("gcloud", self.source.as_deref(), self.copy.as_deref()?)?;
+    /// The variable that makes a new shell's Starship prompt leave
+    /// `modules` out; nothing if there are none or the copy cannot be written.
+    fn without(&self, modules: &[String]) -> Option<(String, String)> {
+        if modules.is_empty() {
+            return None;
+        }
+        let copy = starship_without(modules, self.source.as_deref(), self.copy.as_deref()?)?;
         Some((Self::VARIABLE.to_owned(), copy.to_string_lossy().into_owned()))
     }
 }

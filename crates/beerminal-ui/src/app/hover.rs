@@ -2,9 +2,10 @@
 
 use beerminal_core::keys::Modifiers;
 use beerminal_core::links::link_at;
-use beerminal_core::screen::GridPoint;
+use beerminal_core::screen::{GridPoint, SplitDirection};
 use winit::window::CursorIcon;
 
+use super::panes::PaneHit;
 use super::running::Running;
 
 impl Running {
@@ -38,9 +39,15 @@ impl Running {
         let over_button =
             self.mouse.footer_column.is_some_and(|column| self.status_bar_clickable(column));
         let hand = (self.mouse.link.is_some() && self.modifiers.command) || over_button;
-        if hand != self.mouse.hand {
-            self.mouse.hand = hand;
-            let icon = if hand { CursorIcon::Pointer } else { CursorIcon::Default };
+        let icon = match self.mouse.other_pane {
+            // A line between panes can be dragged.
+            Some(PaneHit::Divider(_, SplitDirection::SideBySide)) => CursorIcon::ColResize,
+            Some(PaneHit::Divider(_, SplitDirection::Stacked)) => CursorIcon::RowResize,
+            _ if hand => CursorIcon::Pointer,
+            _ => CursorIcon::Default,
+        };
+        if icon != self.mouse.icon {
+            self.mouse.icon = icon;
             self.gpu.window().set_cursor(icon);
         }
     }

@@ -1,8 +1,11 @@
 //! The settings panel in the window: opening it and carrying out its changes.
 
+use std::path::Path;
+
 use beerminal_core::config::{AiProviderKind, ConfigValue};
 use beerminal_core::keys::KeyPress;
 use beerminal_core::ports::AiError;
+use beerminal_core::theme::Appearance;
 
 use super::notice::Notice;
 use super::running::Running;
@@ -71,6 +74,49 @@ impl Running {
         panel.insert(typed);
         self.request_redraw();
         true
+    }
+
+    /// A file was dropped on the window: a color scheme becomes the theme
+    /// in use, kept in the user's folder of themes; of anything else, the
+    /// path is typed.
+    pub(crate) fn file_dropped(&mut self, file: &Path) -> Result<(), UiError> {
+        if !self.settings_source.may_be_theme(file) {
+            return self.type_path(file);
+        }
+        let notice = match self.settings_source.import_theme(file) {
+            Ok(name) => {
+                // With a theme per appearance, it replaces the one being shown.
+                let key = match (self.settings.config.follow_system_appearance, self.appearance) {
+                    (false, _) => "theme.name",
+                    (true, Appearance::Dark) => "theme.dark",
+                    (true, Appearance::Light) => "theme.light",
+                };
+                let value = ConfigValue::Text(name.as_str().to_owned());
+                match self.settings_source.save(key, Some(&value)) {
+                    Ok(()) => {
+                        self.reload_settings()?;
+                        text::theme_imported(name.as_str())
+                    }
+                    Err(reason) => text::save_failed(&reason),
+                }
+            }
+            Err(reason) => text::theme_refused(&reason),
+        };
+        self.tab.notice = Some(Notice::info(notice));
+        self.request_redraw();
+        Ok(())
+    }
+
+    /// Types the path of `file`, quoted for the shell, where the cursor is.
+    fn type_path(&mut self, file: &Path) -> Result<(), UiError> {
+        let Some(path) = file.to_str().filter(|path| !path.contains(['\n', '\r'])) else {
+            return Ok(());
+        };
+        let quoted = format!("'{}' ", path.replace('\'', "'\\''"));
+        if !self.paste_into_editor(&quoted) {
+            self.send_paste(&quoted)?;
+        }
+        Ok(())
     }
 
     /// Validates the value, writes it to the configuration file and applies it.

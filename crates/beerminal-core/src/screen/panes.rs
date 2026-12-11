@@ -1,8 +1,7 @@
-//! Several terminals sharing one area of the window, side by side or
-//! stacked, with a line of one cell between them.
+//! The place of a terminal that shares the window with others, and drawing
+//! it there. How the room is shared is in [`super::pane_tree`].
 
-use super::cell::{Cell, CellFlags};
-use super::color::Color;
+use super::cell::CellFlags;
 use super::geometry::{GridPoint, GridSize};
 use super::snapshot::ScreenSnapshot;
 
@@ -54,49 +53,6 @@ impl PaneArea {
     }
 }
 
-/// Whether `area` has room for `count` panes that are worth having.
-#[must_use]
-pub fn panes_fit(area: GridSize, direction: SplitDirection, count: usize) -> bool {
-    let (length, minimum) = match direction {
-        SplitDirection::SideBySide => (area.cols, PaneArea::MIN.cols),
-        SplitDirection::Stacked => (area.rows, PaneArea::MIN.rows),
-    };
-    let needed = count.saturating_mul(usize::from(minimum) + 1).saturating_sub(1);
-    count > 0 && needed <= usize::from(length)
-}
-
-/// Shares `area` among `count` panes of about the same size, leaving a line
-/// of one cell between neighbours. In an area too small for them (see
-/// [`panes_fit`]) the last ones fall partly or wholly outside it.
-#[must_use]
-pub fn pane_areas(area: GridSize, direction: SplitDirection, count: usize) -> Vec<PaneArea> {
-    let count = u16::try_from(count).unwrap_or(u16::MAX).max(1);
-    let length = match direction {
-        SplitDirection::SideBySide => area.cols,
-        SplitDirection::Stacked => area.rows,
-    };
-    let usable = length.saturating_sub(count - 1);
-    let (share, spare) = (usable / count, usable % count);
-    let mut start: u16 = 0;
-    let areas = (0..count).map(|index| {
-        // The cells left over go to the first panes, one each.
-        let length = (share + u16::from(index < spare)).max(1);
-        let pane = match direction {
-            SplitDirection::SideBySide => PaneArea {
-                origin: GridPoint { col: start, row: 0 },
-                size: GridSize { cols: length, rows: area.rows },
-            },
-            SplitDirection::Stacked => PaneArea {
-                origin: GridPoint { col: 0, row: start },
-                size: GridSize { cols: area.cols, rows: length },
-            },
-        };
-        start = start.saturating_add(length + 1);
-        pane
-    });
-    areas.collect()
-}
-
 impl ScreenSnapshot {
     /// Copies `pane` into `area` of this snapshot. The pane with the
     /// keyboard brings its cursor and modes; the others are drawn dimmed.
@@ -130,100 +86,51 @@ impl ScreenSnapshot {
             });
         }
     }
-
-    /// Draws the lines between `areas`, in the color `line`.
-    pub fn divide(&mut self, areas: &[PaneArea], direction: SplitDirection, line: Color) {
-        let size = self.size();
-        for area in areas.iter().skip(1) {
-            let cell = |ch| Cell { ch, fg: line, ..Cell::BLANK };
-            match direction {
-                SplitDirection::SideBySide => {
-                    let col = area.origin.col.saturating_sub(1);
-                    (0..size.rows).for_each(|row| self.set(GridPoint { col, row }, cell('│')));
-                }
-                SplitDirection::Stacked => {
-                    let row = area.origin.row.saturating_sub(1);
-                    (0..size.cols).for_each(|col| self.set(GridPoint { col, row }, cell('─')));
-                }
-            }
-        }
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::block::{BlockSpan, BlockStatus};
+    use crate::screen::Cell;
     use crate::screen::{Cursor, CursorShape};
 
-    fn sizes(areas: &[PaneArea]) -> Vec<(u16, u16, u16, u16)> {
-        areas
-            .iter()
-            .map(|area| (area.origin.col, area.origin.row, area.size.cols, area.size.rows))
-            .collect()
-    }
-
-    #[test]
-    fn the_area_is_shared_evenly_with_a_line_between_panes() {
-        let area = GridSize::new(81, 24);
-        let two = pane_areas(area, SplitDirection::SideBySide, 2);
-        assert_eq!(sizes(&two), [(0, 0, 40, 24), (41, 0, 40, 24)]);
-        let three = pane_areas(area, SplitDirection::SideBySide, 3);
-        assert_eq!(sizes(&three), [(0, 0, 27, 24), (28, 0, 26, 24), (55, 0, 26, 24)]);
-        let stacked = pane_areas(area, SplitDirection::Stacked, 2);
-        assert_eq!(sizes(&stacked), [(0, 0, 81, 12), (0, 13, 81, 11)]);
-        assert_eq!(sizes(&pane_areas(area, SplitDirection::Stacked, 1)), [(0, 0, 81, 24)]);
-    }
-
-    #[test]
-    fn panes_that_would_be_too_small_are_refused() {
-        let area = GridSize::new(41, 9);
-        assert!(panes_fit(area, SplitDirection::SideBySide, 2));
-        assert!(!panes_fit(area, SplitDirection::SideBySide, 3));
-        assert!(panes_fit(area, SplitDirection::Stacked, 2));
-        assert!(!panes_fit(area, SplitDirection::Stacked, 3));
-        assert!(!panes_fit(area, SplitDirection::Stacked, 0));
-        // Shrunk after splitting, the panes still get a place each.
-        let cramped = pane_areas(GridSize::new(5, 9), SplitDirection::SideBySide, 3);
-        assert_eq!(sizes(&cramped), [(0, 0, 1, 9), (2, 0, 1, 9), (4, 0, 1, 9)]);
+    fn area(col: u16, row: u16, cols: u16, rows: u16) -> PaneArea {
+        PaneArea { origin: GridPoint { col, row }, size: GridSize { cols, rows } }
     }
 
     #[test]
     fn points_are_told_apart_by_pane() {
-        let areas = pane_areas(GridSize::new(41, 9), SplitDirection::SideBySide, 2);
-        let right = areas[1];
+        let (left, right) = (area(0, 0, 20, 9), area(21, 0, 20, 9));
         assert_eq!(right.local(GridPoint { col: 23, row: 4 }), Some(GridPoint { col: 2, row: 4 }));
         assert_eq!(right.local(GridPoint { col: 20, row: 4 }), None, "the line between them");
-        assert!(areas[0].contains(GridPoint { col: 19, row: 8 }));
-        assert_eq!(areas[0].nearest(GridPoint { col: 30, row: 40 }), GridPoint { col: 19, row: 8 });
+        assert!(left.contains(GridPoint { col: 19, row: 8 }));
+        assert_eq!(left.nearest(GridPoint { col: 30, row: 40 }), GridPoint { col: 19, row: 8 });
         assert_eq!(right.nearest(GridPoint { col: 3, row: 2 }), GridPoint { col: 0, row: 2 });
     }
 
     #[test]
     fn panes_are_drawn_in_their_place_and_only_the_focused_one_has_the_cursor() {
-        let area = GridSize::new(41, 4);
-        let areas = pane_areas(area, SplitDirection::SideBySide, 2);
-        let mut left = ScreenSnapshot::new(areas[0].size);
+        let (first, second) = (area(0, 0, 20, 4), area(21, 0, 20, 4));
+        let mut left = ScreenSnapshot::new(first.size);
         left.set(GridPoint { col: 0, row: 0 }, Cell { ch: 'a', ..Cell::BLANK });
         left.cursor =
             Some(Cursor { point: GridPoint { col: 1, row: 0 }, shape: CursorShape::Block });
-        let mut right = ScreenSnapshot::new(areas[1].size);
+        let mut right = ScreenSnapshot::new(second.size);
         right.set(GridPoint { col: 0, row: 1 }, Cell { ch: 'b', ..Cell::BLANK });
         right.cursor =
             Some(Cursor { point: GridPoint { col: 3, row: 1 }, shape: CursorShape::Block });
         right.block_spans =
             vec![BlockSpan { first_row: 1, last_row: 2, col: 0, status: BlockStatus::Failed }];
 
-        let mut out = ScreenSnapshot::new(area);
-        out.place(&left, areas[0], false);
-        out.place(&right, areas[1], true);
-        out.divide(&areas, SplitDirection::SideBySide, Color::Foreground);
+        let mut out = ScreenSnapshot::new(GridSize::new(41, 4));
+        out.place(&left, first, false);
+        out.place(&right, second, true);
 
         let shown = out.cell(GridPoint { col: 0, row: 0 }).unwrap();
         assert!(shown.ch == 'a' && shown.flags.contains(CellFlags::DIM), "dimmed: not focused");
         let shown = out.cell(GridPoint { col: 21, row: 1 }).unwrap();
         assert!(shown.ch == 'b' && !shown.flags.contains(CellFlags::DIM));
-        assert_eq!(out.cell(GridPoint { col: 20, row: 3 }).unwrap().ch, '│');
         assert_eq!(out.cursor.unwrap().point, GridPoint { col: 24, row: 1 });
         assert_eq!(out.block_spans[0].col, 21);
     }

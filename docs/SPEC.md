@@ -505,17 +505,18 @@ Cada hito termina con algo usable y con las mediciones del apartado 2 repetidas.
   actual. Las pestañas en segundo plano no se dibujan; se marcan con `•` cuando termina un comando,
   suena la campana o un servidor pregunta algo. El historial que otra pestaña añade se ve al
   cambiar de servidor o al abrir otra pestaña, no al instante.
-- **Paneles divididos (M7):** `⌘D` abre otro terminal a la derecha del actual y `⇧⌘D` debajo,
-  en la misma pestaña y directorio; `⌘]` y `⌘[` pasan el teclado de uno a otro, igual que un
-  clic, y `⌘W` cierra el que lo tiene. Los paneles de una pestaña van todos en la misma
-  dirección y se reparten el espacio a partes iguales, con una línea de una celda entre ellos;
-  no hay paneles dentro de paneles ni tamaños a medida. No se dibuja nada nuevo: cada panel es
-  una sesión con su rejilla, y la ventana las compone en la única rejilla que ya pintaba
-  (`screen::panes`). El panel sin teclado se ve atenuado y sin cursor; la marca de cada bloque
-  va en el margen izquierdo o sobre la línea que separa su panel. La paleta, los ajustes, la
-  búsqueda y los avisos aparecen en el panel con el teclado. Un panel necesita 20 columnas y 4
-  filas: si no caben, se dice y no se divide. Al salir se guardan los paneles de cada pestaña
-  y su dirección. La rueda mueve siempre el panel con el teclado.
+- **Paneles divididos (M7):** `⌘D` parte en dos el sitio del terminal actual y abre otro a su
+  derecha, y `⇧⌘D` debajo, en la misma pestaña y directorio; se pueden mezclar direcciones
+  (cada panel se divide por su cuenta). `⌘]` y `⌘[` pasan el teclado de uno a otro, igual que
+  un clic, y `⌘W` cierra el que lo tiene: su vecino ocupa el hueco. Entre paneles hay una
+  línea de una celda que se arrastra con el ratón para repartir el espacio. La rueda mueve el
+  panel que está bajo el puntero. No se dibuja nada nuevo: cada panel es una sesión con su
+  rejilla, y la ventana las compone en la única rejilla que ya pintaba (`screen::pane_tree`
+  guarda el árbol de divisiones, `screen::panes` coloca cada uno). El panel sin teclado se ve
+  atenuado y sin cursor; la marca de cada bloque va en el margen izquierdo o sobre la línea
+  que separa su panel. La paleta, los ajustes, la búsqueda y los avisos aparecen en el panel
+  con el teclado. Un panel necesita 20 columnas y 4 filas: si la mitad no llega, se dice y no
+  se divide. Al salir se guarda el árbol de cada pestaña con sus proporciones.
 - **Búsqueda (M7):** `⌘F` busca texto literal en la salida y el historial de pantalla; distingue
   mayúsculas solo si se escriben. La coincidencia queda seleccionada (se copia con `⌘C`).
 - **Erratas (M7):** si un comando termina con «orden no encontrada» (127) y hay un único comando
@@ -737,10 +738,23 @@ Cada hito termina con algo usable y con las mediciones del apartado 2 repetidas.
   y Tab salta a la siguiente. Nuevos: `font.line_height` (1 a 2) y las líneas en blanco antes
   y después de la respuesta por separado (`blocks.lines_before_output`,
   `blocks.lines_after_output`, 0 a 3), que sustituyen a `blocks.spacing`.
-- **Google Cloud fuera del prompt:** `prompt.hide_gcloud` hace que las shells nuevas usen una
-  copia de la configuración de Starship del usuario con el módulo `gcloud` desactivado
+- **Módulos de Starship fuera del prompt:** `prompt.hide_modules` hace que las shells nuevas usen
+  una copia de la configuración de Starship del usuario con esos módulos desactivados; el
+  antiguo `prompt.hide_gcloud` se sigue leyendo
   (`STARSHIP_CONFIG`). El archivo del usuario no se edita; si la copia no puede hacerse con
   seguridad, el prompt queda como estaba.
+- **Importar temas:** soltar sobre la ventana un `.itermcolors` o un `.toml` de tema lo valida,
+  lo copia a la carpeta `themes` y lo pone en uso (`SettingsSource::import_theme`); la paleta
+  lista los temas del usuario además de los incluidos. Soltar cualquier otro archivo escribe
+  su ruta entre comillas.
+- **Atajos configurables:** la tabla `[keys]` de `config.toml` da otro atajo a una acción o la
+  deja sin ninguno (`keys::Shortcuts`, sobre los atajos de fábrica). Command es obligatorio.
+- **Distribución:** `script/dmg` construye la imagen de disco (universal con
+  `BEERMINAL_UNIVERSAL=1`; firmada y notarizada si se dan `BEERMINAL_SIGN_IDENTITY` y
+  `BEERMINAL_NOTARY_PROFILE`). `.github/workflows/release.yml` la publica al subir una etiqueta
+  `vX.Y.Z`. Sin identidad de Apple la firma es *ad hoc*.
+- **Aviso de versión nueva:** `updates.check` (apagado de fábrica) pregunta al abrir por la última
+  *release* de GitHub (`UpdateChecker`, `GitHubReleases`) y lo dice en un aviso; no descarga nada.
 - **Icono:** una jarra de cerveza con un prompt en el cristal, dibujada con formas en
   `script/icon.swift`. `script/icon` genera `assets/Beerminal.icns`, que se guarda en el
   repositorio y `script/bundle` copia a la aplicación.
@@ -752,7 +766,7 @@ Cada hito termina con algo usable y con las mediciones del apartado 2 repetidas.
 
 1. **Posición del editor:** en línea tras tu prompt (propuesta) o caja fija abajo como Warp.
 2. **Proveedor y modelo de IA por defecto.**
-3. **Licencia del proyecto** (propuesta: MIT; todo el código es propio, sin copiar de Warp).
+3. **Licencia del proyecto:** resuelta: MIT (`LICENSE`, `Cargo.toml`); todo el código es propio.
 4. **Compatibilidad:** versión mínima de macOS y si se soporta Intel además de Apple Silicon.
 5. **Redacción en el historial:** activada por defecto (propuesta) o solo al enviar a la IA.
 7. **Arranque:** resuelta el 2026-12-01: el primer fotograma tarda unos 157 ms y casi todo es

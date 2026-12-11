@@ -1,0 +1,38 @@
+#!/bin/sh
+# Builds target/Beerminal-<version>.dmg: the application and a shortcut to
+# the Applications folder to drag it to.
+#
+# BEERMINAL_UNIVERSAL=1 and BEERMINAL_SIGN_IDENTITY are passed on to
+# script/bundle. With BEERMINAL_NOTARY_PROFILE (a profile stored with
+# `xcrun notarytool store-credentials`) the image is also notarized, which
+# needs a Developer ID signature.
+set -eu
+
+cd "$(dirname "$0")/.."
+
+script/bundle
+
+version="$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)"
+dmg="target/Beerminal-$version.dmg"
+staging="$(mktemp -d)"
+trap 'rm -rf "$staging"' EXIT
+
+cp -R target/Beerminal.app "$staging/Beerminal.app"
+ln -s /Applications "$staging/Applications"
+
+rm -f "$dmg"
+hdiutil create -quiet -volname "Beerminal $version" -srcfolder "$staging" \
+    -fs HFS+ -format UDZO "$dmg"
+
+identity="${BEERMINAL_SIGN_IDENTITY:-}"
+profile="${BEERMINAL_NOTARY_PROFILE:-}"
+if [ -n "$identity" ]; then
+    codesign --force --timestamp --sign "$identity" "$dmg"
+fi
+if [ -n "$profile" ]; then
+    xcrun notarytool submit "$dmg" --keychain-profile "$profile" --wait
+    xcrun stapler staple "$dmg"
+fi
+
+shasum -a 256 "$dmg" | sed "s|target/||" > "$dmg.sha256"
+echo "Built $dmg"

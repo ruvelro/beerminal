@@ -1,5 +1,6 @@
 //! The effective configuration.
 
+use crate::keys::Shortcuts;
 use crate::snippet::Snippet;
 use crate::theme::{Appearance, ThemeName, DEFAULT_DARK_THEME, DEFAULT_LIGHT_THEME};
 
@@ -39,8 +40,8 @@ pub struct Config {
     /// Space between the window edge and the grid, in logical points.
     pub padding: f32,
     pub scrollback_lines: usize,
-    /// Leave Google Cloud out of a Starship prompt.
-    pub prompt_hide_gcloud: bool,
+    /// Modules left out of a Starship prompt, by their name there.
+    pub prompt_hidden_modules: Vec<String>,
     /// Empty rows left between a command line and what it prints.
     pub lines_before_output: u16,
     /// Empty rows left between the output of a command and the next prompt.
@@ -79,6 +80,8 @@ pub struct Config {
     pub bell_sound: bool,
     /// Reopen the tabs that were open when the window was last closed.
     pub restore_session: bool,
+    /// Ask, at launch, whether a newer version has been published.
+    pub check_updates: bool,
     /// Show the tab bar even with a single tab, to have its buttons at hand.
     pub tab_bar_always: bool,
     /// Show the row at the bottom with the AI's state, shortcuts and the
@@ -86,6 +89,8 @@ pub struct Config {
     pub status_bar: bool,
     /// Saved command lines, offered in the command palette.
     pub snippets: Vec<Snippet>,
+    /// The keyboard shortcuts, with the user's changes.
+    pub shortcuts: Shortcuts,
 }
 
 impl Config {
@@ -95,6 +100,7 @@ impl Config {
     pub const MAX_LINE_HEIGHT: f32 = 2.0;
     pub const MAX_PADDING: f32 = 64.0;
     pub const MAX_BLOCK_SPACING: u16 = 3;
+    pub const MAX_HIDDEN_MODULES: usize = 30;
     pub const MAX_SCROLLBACK_LINES: usize = 100_000;
     pub const MAX_HISTORY_ENTRIES: usize = 1_000_000;
     pub const MAX_NOTIFY_SECONDS: u32 = 86_400;
@@ -121,7 +127,7 @@ impl Default for Config {
             // Each line costs a full row of cells (about 3 KB at 110 columns),
             // per tab: see SPEC section 2.
             scrollback_lines: 5_000,
-            prompt_hide_gcloud: false,
+            prompt_hidden_modules: Vec::new(),
             lines_before_output: 1,
             lines_after_output: 1,
             theme: ThemeName::from_builtin(DEFAULT_DARK_THEME),
@@ -142,9 +148,11 @@ impl Default for Config {
             notify_after_seconds: 10,
             bell_sound: true,
             restore_session: true,
+            check_updates: false,
             tab_bar_always: true,
             status_bar: true,
             snippets: Vec::new(),
+            shortcuts: Shortcuts::default(),
         }
     }
 }

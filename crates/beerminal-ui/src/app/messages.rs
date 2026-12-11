@@ -2,15 +2,20 @@
 
 use std::time::Duration;
 
-use beerminal_core::keys::AppCommand;
+use beerminal_core::keys::{AppCommand, Shortcuts};
 use beerminal_core::paste::PasteRisk;
 
 pub(crate) const WINDOW_TITLE: &str = "🍺 Beerminal";
 /// Shown for a tab that has no title and no known directory.
 pub(crate) const UNTITLED_TAB: &str = "terminal";
+
+pub(crate) fn new_version(version: &str, current: &str) -> String {
+    format!(
+        "Hay una versión nueva de Beerminal: {version} (tienes la {current}) · \
+         github.com/ruvelro/beerminal/releases"
+    )
+}
 pub(crate) const SPLIT_NO_ROOM: &str = "No cabe otro panel: agranda la ventana o cierra uno (⌘W)";
-pub(crate) const SPLIT_OTHER_DIRECTION: &str =
-    "Los paneles de una pestaña van todos en la misma dirección";
 
 pub(crate) fn paste_confirmation(risk: PasteRisk) -> String {
     let what = match (risk.lines, risk.has_control_characters) {
@@ -172,21 +177,27 @@ pub(crate) fn snippet_blank_title(blank: &str, input: &str) -> String {
     format!("{blank}: {input}▏   Intro: siguiente · Esc: cancelar")
 }
 
-/// The window's own actions, as the palette lists them.
-pub(crate) fn palette_actions() -> [(&'static str, AppCommand); 11] {
-    [
-        ("Ajustes (⌘,)", AppCommand::Settings),
-        ("Nueva pestaña (⌘T)", AppCommand::NewTab),
-        ("Pestaña siguiente (⌃Tab)", AppCommand::NextTab),
-        ("Cerrar pestaña o panel (⌘W)", AppCommand::CloseWindow),
-        ("Dividir: panel a la derecha (⌘D)", AppCommand::SplitRight),
-        ("Dividir: panel debajo (⇧⌘D)", AppCommand::SplitDown),
-        ("Panel siguiente (⌘])", AppCommand::NextPane),
-        ("Buscar en la salida (⌘F)", AppCommand::Find),
-        ("Explicar el último error con IA (⌘I)", AppCommand::Diagnose),
-        ("Deshacer el último cambio de la IA (⌥⌘Z)", AppCommand::UndoPatch),
-        ("Restablecer el tamaño de letra (⌘0)", AppCommand::ZoomReset),
-    ]
+/// The window's own actions, as the palette lists them, each with the
+/// shortcut it has now.
+pub(crate) fn palette_actions(shortcuts: &Shortcuts) -> Vec<(String, AppCommand)> {
+    const ACTIONS: [(&str, AppCommand); 11] = [
+        ("Ajustes", AppCommand::Settings),
+        ("Nueva pestaña", AppCommand::NewTab),
+        ("Pestaña siguiente", AppCommand::NextTab),
+        ("Cerrar pestaña o panel", AppCommand::CloseWindow),
+        ("Dividir: panel a la derecha", AppCommand::SplitRight),
+        ("Dividir: panel debajo", AppCommand::SplitDown),
+        ("Panel siguiente", AppCommand::NextPane),
+        ("Buscar en la salida", AppCommand::Find),
+        ("Explicar el último error con IA", AppCommand::Diagnose),
+        ("Deshacer el último cambio de la IA", AppCommand::UndoPatch),
+        ("Restablecer el tamaño de letra", AppCommand::ZoomReset),
+    ];
+    let labelled = |(name, command): (&str, AppCommand)| match shortcuts.label(command) {
+        Some(shortcut) => (format!("{name} ({shortcut})"), command),
+        None => (name.to_owned(), command),
+    };
+    ACTIONS.into_iter().map(labelled).collect()
 }
 
 #[cfg(test)]
