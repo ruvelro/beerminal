@@ -133,6 +133,12 @@ ansi = [
 
 ### Temas de Alacritty y de iTerm2
 
+La forma rápida: **arrastra el archivo del tema a la ventana** (`.itermcolors`, o un `.toml` de
+Alacritty o de Beerminal). Se comprueba, se copia a tu carpeta `themes` con un nombre sacado del
+del archivo (`Solarized Dark.itermcolors` → `solarized-dark`) y pasa a ser el tema en uso. No se
+copia nada que no sea un tema válido, ni se pisa otro tema tuyo con el mismo nombre. La paleta
+(`⌘P`) lista también tus temas. A mano funciona igual:
+
 No hace falta convertirlos: copia el archivo a `~/.config/beerminal/themes/` con un nombre
 válido y úsalo por ese nombre.
 

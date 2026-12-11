@@ -1,7 +1,7 @@
 //! File-backed implementation of the settings port.
 
 use crate::atomic_write::{write_atomically, Access};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use beerminal_core::config::{Config, ConfigValue};
@@ -13,6 +13,7 @@ use crate::config_file::load_config;
 use crate::paths::ConfigPaths;
 use crate::text_file::{read_text_file, TextFile};
 use crate::theme_file::{load_theme, theme_paths};
+use crate::theme_library::{import_theme, may_be_theme, theme_names};
 
 /// Modification times of the files the current settings came from.
 type Stamp = Vec<Option<SystemTime>>;
@@ -98,6 +99,22 @@ impl SettingsSource for FileSettings {
             return Ok(());
         }
         replace_file(file, &edited).map_err(|error| error.to_string())
+    }
+
+    fn theme_names(&self) -> Vec<ThemeName> {
+        theme_names(&self.paths.themes_dir)
+    }
+
+    fn theme(&self, name: &ThemeName) -> Option<Theme> {
+        load_theme(&self.paths.themes_dir, name).ok()
+    }
+
+    fn may_be_theme(&self, file: &Path) -> bool {
+        may_be_theme(file)
+    }
+
+    fn import_theme(&mut self, file: &Path) -> Result<ThemeName, String> {
+        import_theme(&self.paths.themes_dir, file)
     }
 }
 

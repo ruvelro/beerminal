@@ -31,6 +31,14 @@ pub(crate) fn load_theme(themes_dir: &Path, name: &ThemeName) -> Result<Theme, S
     }
 }
 
+/// The theme written in `text`, the content of a file with `extension`.
+pub(crate) fn theme_in(text: &str, extension: &str, name: &ThemeName) -> Result<Theme, String> {
+    match extension {
+        "itermcolors" => checked(iterm_spec(text), name),
+        _ => parse_theme(text, name),
+    }
+}
+
 fn checked(spec: ThemeSpec, name: &ThemeName) -> Result<Theme, String> {
     spec.into_theme(name.clone()).map_err(|error| error.to_string())
 }

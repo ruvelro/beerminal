@@ -213,6 +213,7 @@ impl ApplicationHandler<AppEvent> for App {
             }
             WindowEvent::MouseInput { state, button, .. } => running.mouse_button(state, button),
             WindowEvent::MouseWheel { delta, .. } => running.wheel(delta),
+            WindowEvent::DroppedFile(file) => running.file_dropped(&file),
             WindowEvent::Focused(focused) => running.focus_changed(focused),
             WindowEvent::ThemeChanged(theme) => running.system_theme_changed(theme),
             _ => Ok(()),

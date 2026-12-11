@@ -32,6 +32,14 @@ pub(super) const DEFAULT_VALUE: &str = "(por defecto)";
 
 pub(super) const AI_SECTION: &str = "Inteligencia artificial";
 
+pub(super) fn theme_imported(name: &str) -> String {
+    format!("Tema «{name}» importado y en uso; está en tu carpeta themes")
+}
+
+pub(super) fn theme_refused(reason: &str) -> String {
+    format!("No se ha importado el tema: {reason}")
+}
+
 /// The section of the panel a setting is listed under.
 pub(super) fn section(key: &str) -> &'static str {
     match key.split('.').next().unwrap_or_default() {

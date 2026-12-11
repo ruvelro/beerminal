@@ -742,6 +742,10 @@ Cada hito termina con algo usable y con las mediciones del apartado 2 repetidas.
   copia de la configuración de Starship del usuario con el módulo `gcloud` desactivado
   (`STARSHIP_CONFIG`). El archivo del usuario no se edita; si la copia no puede hacerse con
   seguridad, el prompt queda como estaba.
+- **Importar temas:** soltar sobre la ventana un `.itermcolors` o un `.toml` de tema lo valida,
+  lo copia a la carpeta `themes` y lo pone en uso (`SettingsSource::import_theme`); la paleta
+  lista los temas del usuario además de los incluidos. Soltar cualquier otro archivo escribe
+  su ruta entre comillas.
 - **Icono:** una jarra de cerveza con un prompt en el cristal, dibujada con formas en
   `script/icon.swift`. `script/icon` genera `assets/Beerminal.icns`, que se guarda en el
   repositorio y `script/bundle` copia a la aplicación.
