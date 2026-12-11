@@ -118,6 +118,7 @@ impl Running {
             remote_hosts,
             notifier,
             window_state,
+            update_checker,
             ai_factory,
             ai_accounts,
             secrets,
@@ -225,6 +226,9 @@ impl Running {
             running.restore_panes(first)?;
         }
         running.restore_tabs(saved_tabs.collect())?;
+        if running.settings.config.check_updates {
+            super::updates::look_for_updates(update_checker, running.proxy.clone());
+        }
         Ok(running)
     }
 

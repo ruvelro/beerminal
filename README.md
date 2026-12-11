@@ -36,6 +36,28 @@ open target/Beerminal.app
 `script/check` pasa el formato, los lints, las pruebas y las auditorías de dependencias. En GitHub
 se ejecuta en macOS con cada pull request y cada cambio en `main`.
 
+## Instalar y publicar
+
+`script/dmg` deja en `target/` una imagen `Beerminal-<versión>.dmg` (y su suma SHA-256) para
+arrastrar la aplicación a Aplicaciones. Con `BEERMINAL_UNIVERSAL=1` sirve para Apple Silicon e
+Intel.
+
+Al subir una etiqueta `vX.Y.Z` que coincida con la versión de `Cargo.toml`, GitHub construye la
+imagen y la publica en *Releases*.
+
+Sin una cuenta de desarrollador de Apple la firma es *ad hoc*: en otro Mac, la primera vez hay que
+abrirla con clic derecho → Abrir (o permitirla en Ajustes del Sistema → Privacidad y seguridad).
+Con una identidad «Developer ID Application» en el llavero, la imagen sale firmada y notarizada:
+
+```bash
+BEERMINAL_SIGN_IDENTITY="Developer ID Application: Nombre (EQUIPO)" BEERMINAL_NOTARY_PROFILE=beerminal script/dmg
+```
+
+El perfil se guarda una vez con `xcrun notarytool store-credentials beerminal`; las credenciales
+se quedan en el llavero, nunca en el repositorio.
+
+El aviso de versión nueva está apagado de fábrica (`updates.check`, en Ajustes).
+
 ## Documentación
 
 - [Configuración, temas y atajos](docs/CONFIG.md)

@@ -1,0 +1,45 @@
+# Publishes a release when a version tag is pushed: the disk image built
+# by script/dmg, for Apple Silicon and Intel, with its checksum.
+name: release
+
+on:
+  push:
+    tags: ["v*.*.*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    env:
+      CARGO_TERM_COLOR: always
+      BEERMINAL_UNIVERSAL: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Rust toolchain
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+
+      # The tag is the version: a release never names another one.
+      - name: The tag matches Cargo.toml
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          version="$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)"
+          test "$TAG" = "v$version"
+
+      - name: Disk image
+        run: script/dmg
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh release create "$TAG" target/Beerminal-*.dmg target/Beerminal-*.dmg.sha256 \
+            --title "Beerminal ${TAG#v}" --generate-notes

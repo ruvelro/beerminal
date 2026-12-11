@@ -83,6 +83,7 @@ fn main() -> ExitCode {
         remote_hosts: remote_hosts(data_home.as_deref()),
         notifier: Box::new(SystemNotifier),
         window_state: window_state(data_home.as_deref()),
+        update_checker: Arc::new(beerminal_ai::GitHubReleases),
         // Credentials are read only when a request is made.
         ai_factory: Box::new(move |config| ai_providers.provider(config)),
         ai_accounts: ai,

@@ -11,8 +11,11 @@ mod chatgpt;
 mod http;
 mod ollama;
 mod openai;
+mod releases;
 mod reply;
 mod sign_in;
+
+pub use releases::GitHubReleases;
 
 use std::path::PathBuf;
 use std::sync::Arc;

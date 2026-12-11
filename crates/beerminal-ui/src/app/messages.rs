@@ -8,6 +8,13 @@ use beerminal_core::paste::PasteRisk;
 pub(crate) const WINDOW_TITLE: &str = "🍺 Beerminal";
 /// Shown for a tab that has no title and no known directory.
 pub(crate) const UNTITLED_TAB: &str = "terminal";
+
+pub(crate) fn new_version(version: &str, current: &str) -> String {
+    format!(
+        "Hay una versión nueva de Beerminal: {version} (tienes la {current}) · \
+         github.com/ruvelro/beerminal/releases"
+    )
+}
 pub(crate) const SPLIT_NO_ROOM: &str = "No cabe otro panel: agranda la ventana o cierra uno (⌘W)";
 
 pub(crate) fn paste_confirmation(risk: PasteRisk) -> String {

@@ -66,6 +66,7 @@ impl Config {
             }
             "bell.sound" => self.bell_sound = flag(key, value)?,
             "session.restore" => self.restore_session = flag(key, value)?,
+            "updates.check" => self.check_updates = flag(key, value)?,
             "tabs.always_show_bar" => self.tab_bar_always = flag(key, value)?,
             "status_bar.show" => self.status_bar = flag(key, value)?,
             _ => match (key.strip_prefix("snippets."), key.strip_prefix("keys.")) {

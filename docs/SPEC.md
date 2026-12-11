@@ -749,6 +749,12 @@ Cada hito termina con algo usable y con las mediciones del apartado 2 repetidas.
   su ruta entre comillas.
 - **Atajos configurables:** la tabla `[keys]` de `config.toml` da otro atajo a una acción o la
   deja sin ninguno (`keys::Shortcuts`, sobre los atajos de fábrica). Command es obligatorio.
+- **Distribución:** `script/dmg` construye la imagen de disco (universal con
+  `BEERMINAL_UNIVERSAL=1`; firmada y notarizada si se dan `BEERMINAL_SIGN_IDENTITY` y
+  `BEERMINAL_NOTARY_PROFILE`). `.github/workflows/release.yml` la publica al subir una etiqueta
+  `vX.Y.Z`. Sin identidad de Apple la firma es *ad hoc*.
+- **Aviso de versión nueva:** `updates.check` (apagado de fábrica) pregunta al abrir por la última
+  *release* de GitHub (`UpdateChecker`, `GitHubReleases`) y lo dice en un aviso; no descarga nada.
 - **Icono:** una jarra de cerveza con un prompt en el cristal, dibujada con formas en
   `script/icon.swift`. `script/icon` genera `assets/Beerminal.icns`, que se guarda en el
   repositorio y `script/bundle` copia a la aplicación.
@@ -760,7 +766,7 @@ Cada hito termina con algo usable y con las mediciones del apartado 2 repetidas.
 
 1. **Posición del editor:** en línea tras tu prompt (propuesta) o caja fija abajo como Warp.
 2. **Proveedor y modelo de IA por defecto.**
-3. **Licencia del proyecto** (propuesta: MIT; todo el código es propio, sin copiar de Warp).
+3. **Licencia del proyecto:** resuelta: MIT (`LICENSE`, `Cargo.toml`); todo el código es propio.
 4. **Compatibilidad:** versión mínima de macOS y si se soporta Intel además de Apple Silicon.
 5. **Redacción en el historial:** activada por defecto (propuesta) o solo al enviar a la IA.
 7. **Arranque:** resuelta el 2026-12-01: el primer fotograma tarda unos 157 ms y casi todo es

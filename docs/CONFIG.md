@@ -96,6 +96,10 @@ sound = true            # sonido de alerta de macOS cuando un programa hace sona
 [session]
 restore = true          # reabrir las pestañas (y sus directorios) de la última vez
 
+[updates]
+check = false           # true: al abrir, pregunta a GitHub si hay una versión nueva y avisa.
+                        # Es lo único que Beerminal envía por su cuenta; no instala nada
+
 [tabs]
 always_show_bar = true  # false: ocultar la barra de pestañas mientras solo haya una
 

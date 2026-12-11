@@ -80,6 +80,8 @@ pub struct Config {
     pub bell_sound: bool,
     /// Reopen the tabs that were open when the window was last closed.
     pub restore_session: bool,
+    /// Ask, at launch, whether a newer version has been published.
+    pub check_updates: bool,
     /// Show the tab bar even with a single tab, to have its buttons at hand.
     pub tab_bar_always: bool,
     /// Show the row at the bottom with the AI's state, shortcuts and the
@@ -146,6 +148,7 @@ impl Default for Config {
             notify_after_seconds: 10,
             bell_sound: true,
             restore_session: true,
+            check_updates: false,
             tab_bar_always: true,
             status_bar: true,
             snippets: Vec::new(),
