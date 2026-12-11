@@ -74,7 +74,7 @@ fn command_action(command: &str) -> Option<ProposedAction> {
 fn patch_action(path: &str, find: &str, replace: &str) -> Option<ProposedAction> {
     let path = path.trim();
     let valid = !path.is_empty()
-        && !path.chars().any(char::is_control)
+        && !path.chars().any(|ch| ch.is_control() || is_invisible_format(ch))
         && !find.is_empty()
         && find != replace
         && find.len() <= MAX_PATCH_BYTES
@@ -88,11 +88,27 @@ fn patch_action(path: &str, find: &str, replace: &str) -> Option<ProposedAction>
     })
 }
 
-/// Removes control characters; line breaks survive only where they make sense.
+/// Removes control characters and invisible formatting; line breaks survive
+/// only where they make sense.
 fn clean(text: &str, keep_newlines: bool) -> String {
     text.chars()
+        .filter(|ch| !is_invisible_format(*ch))
         .filter(|ch| !ch.is_control() || *ch == '\t' || (*ch == '\n' && keep_newlines))
         .collect()
+}
+
+/// Characters that draw nothing but change how the text around them reads:
+/// direction marks and overrides, and zero-width characters. With them, what
+/// is shown could differ from what would be run.
+fn is_invisible_format(ch: char) -> bool {
+    matches!(
+        ch,
+        '\u{061C}'
+            | '\u{200B}'..='\u{200F}'
+            | '\u{202A}'..='\u{202E}'
+            | '\u{2060}'..='\u{2069}'
+            | '\u{FEFF}'
+    )
 }
 
 #[cfg(test)]
@@ -124,6 +140,26 @@ mod tests {
         let diagnosis = reply("patch", "", "src/main.rs", "foo(", "foo()").unwrap();
         let Some(ProposedAction::Patch(patch)) = diagnosis.action else { panic!("no patch") };
         assert_eq!((patch.path.as_str(), patch.find.as_str()), ("src/main.rs", "foo("));
+    }
+
+    #[test]
+    fn invisible_formatting_cannot_disguise_a_command() {
+        let diagnosis = Diagnosis::from_reply(
+            "Prueba\u{202E} esto",
+            "command",
+            "echo ok\u{202E}\u{200B} # \u{2066}rm\u{FEFF} -rf x",
+            "",
+            "",
+            "",
+        )
+        .unwrap();
+        assert_eq!(diagnosis.explanation, "Prueba esto");
+        assert_eq!(
+            diagnosis.action,
+            Some(ProposedAction::Command("echo ok # rm -rf x".to_owned()))
+        );
+        let hidden = reply("patch", "", "src/\u{202E}main.rs", "a", "b").unwrap();
+        assert_eq!(hidden.action, None);
     }
 
     #[test]

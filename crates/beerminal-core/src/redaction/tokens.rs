@@ -12,8 +12,18 @@ const TOKEN_PREFIXES: &[(&str, usize)] = &[
     ("xoxb-", 20),
     ("xoxp-", 20),
     ("xoxa-", 20),
+    ("xoxs-", 20),
+    ("xoxe-", 20),
     ("sk-", 24),
+    ("sk_live_", 24),
+    ("rk_live_", 24),
+    ("sk_test_", 24),
     ("AKIA", 20),
+    ("ASIA", 20),
+    ("AIza", 35),
+    ("npm_", 36),
+    ("hf_", 30),
+    ("SG.", 40),
     ("eyJ", 40),
 ];
 

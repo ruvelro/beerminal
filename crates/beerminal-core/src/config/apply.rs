@@ -21,6 +21,17 @@ impl Config {
                 let max = Self::MAX_SCROLLBACK_LINES as f32;
                 self.scrollback_lines = number_in(key, value, 0.0, max)?.round() as usize;
             }
+            "font.line_height" => {
+                self.line_height =
+                    number_in(key, value, Self::MIN_LINE_HEIGHT, Self::MAX_LINE_HEIGHT)?;
+            }
+            "blocks.lines_before_output" => self.lines_before_output = spacing(key, value)?,
+            "blocks.lines_after_output" => self.lines_after_output = spacing(key, value)?,
+            // The first form of the two settings above: both or neither.
+            "blocks.spacing" => {
+                let rows = u16::from(flag(key, value)?);
+                (self.lines_before_output, self.lines_after_output) = (rows, rows);
+            }
             "theme.name" => self.theme = theme_name(key, value)?,
             "theme.dark" => self.dark_theme = theme_name(key, value)?,
             "theme.light" => self.light_theme = theme_name(key, value)?,
@@ -100,6 +111,12 @@ fn number_in(key: &str, value: &ConfigValue, min: f32, max: f32) -> Result<f32, 
     }
 }
 
+/// A number of empty rows between the parts of a block.
+fn spacing(key: &str, value: &ConfigValue) -> Result<u16, ConfigError> {
+    let max = f32::from(Config::MAX_BLOCK_SPACING);
+    Ok(number_in(key, value, 0.0, max)?.round() as u16)
+}
+
 fn font_family(key: &str, value: &ConfigValue) -> Result<String, ConfigError> {
     let family = text(key, value)?.trim();
     let valid = !family.is_empty() && family.len() <= 100 && !family.chars().any(char::is_control);
@@ -137,17 +154,37 @@ fn ai_model(key: &str, value: &ConfigValue) -> Result<String, ConfigError> {
 /// carries the command, its output and possibly an API key.
 fn ai_endpoint(key: &str, value: &ConfigValue) -> Result<String, ConfigError> {
     let endpoint = text(key, value)?.trim().trim_end_matches('/');
-    let local = ["http://localhost", "http://127.0.0.1", "http://[::1]"].iter().any(|prefix| {
-        endpoint
-            .strip_prefix(prefix)
-            .is_some_and(|rest| rest.is_empty() || rest.starts_with([':', '/']))
-    });
-    let valid = (endpoint.starts_with("https://") || local)
+    let valid = endpoint_is_safe(endpoint)
         && endpoint.len() <= 300
         && !endpoint.chars().any(|ch| ch.is_control() || ch.is_whitespace());
     valid.then(|| endpoint.to_owned()).ok_or_else(|| {
         ConfigError::invalid(key, "an https:// address (http:// only for localhost)")
     })
+}
+
+/// Whether requests to `endpoint` are encrypted or stay on this machine.
+/// The host is what the connection will really use: an address with a user
+/// part ("http://localhost:x@example.com") names another machine, and none
+/// is accepted.
+fn endpoint_is_safe(endpoint: &str) -> bool {
+    let (encrypted, rest) =
+        match (endpoint.strip_prefix("https://"), endpoint.strip_prefix("http://")) {
+            (Some(rest), _) => (true, rest),
+            (None, Some(rest)) => (false, rest),
+            (None, None) => return false,
+        };
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    if authority.is_empty() || authority.contains(['@', '\\']) {
+        return false;
+    }
+    let host = match authority.strip_prefix('[') {
+        Some(bracketed) => match bracketed.split_once(']') {
+            Some((host, port)) if port.is_empty() || port.starts_with(':') => host,
+            _ => return false,
+        },
+        None => authority.split(':').next().unwrap_or_default(),
+    };
+    !host.is_empty() && (encrypted || matches!(host, "localhost" | "127.0.0.1" | "::1"))
 }
 
 fn remote_policy(key: &str, value: &ConfigValue) -> Result<RemotePolicy, ConfigError> {
@@ -227,15 +264,25 @@ mod tests {
     #[test]
     fn ai_endpoints_must_be_encrypted_unless_local() {
         let mut config = Config::default();
-        for good in
-            ["https://api.example.com/v1/", "http://localhost:11434", "http://127.0.0.1:8080/v1"]
-        {
+        for good in [
+            "https://api.example.com/v1/",
+            "http://localhost:11434",
+            "http://[::1]:8080",
+            "http://127.0.0.1:8080/v1",
+        ] {
             config.apply("ai.endpoint", &text_value(good)).unwrap();
         }
         assert_eq!(config.ai_endpoint.as_deref(), Some("http://127.0.0.1:8080/v1"));
         for bad in [
             "http://api.example.com",
             "http://localhost.evil.com",
+            "http://localhost:x@evil.com",
+            "http://localhost@evil.com/v1",
+            "https://user:pass@api.example.com",
+            "http://127.0.0.1\\@evil.com",
+            "https://",
+            "http://[::1",
+            "http://[::1]evil.com",
             "ftp://x",
             "api.example.com",
             "https://a b",

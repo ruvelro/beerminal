@@ -19,6 +19,7 @@ mod paste;
 mod prompt;
 mod prompt_complete;
 mod prompt_keys;
+mod prompt_offer;
 #[cfg(test)]
 mod prompt_tests;
 mod prompt_view;
@@ -46,6 +47,7 @@ use crate::error::UiError;
 use crate::input;
 use crate::services::Services;
 use running::Running;
+use settings_window::Credentials;
 use tab::TabId;
 
 /// What can wake the window up besides the user.
@@ -61,6 +63,8 @@ pub(crate) enum AppEvent {
     Account(Result<String, AiError>),
     /// The Keychain answered whether it kept the API key typed in the panel.
     KeyStored(Result<(), String>),
+    /// What credentials there are for a provider, looked up in the background.
+    Credentials(Credentials),
 }
 
 /// Opens the terminal window and blocks until it is closed.
@@ -89,6 +93,17 @@ struct App {
 }
 
 impl App {
+    /// Deals with an error raised while handling an event. A session that
+    /// could not be started or written to is that tab's problem: it is told
+    /// to the user and the other tabs live on. Anything else (the window,
+    /// the graphics device) leaves nothing to show it on.
+    fn handle(&mut self, event_loop: &ActiveEventLoop, error: UiError) {
+        match (error, &mut self.running) {
+            (UiError::Session(error), Some(running)) => running.report_session_error(&error),
+            (error, _) => self.fail(event_loop, error),
+        }
+    }
+
     fn fail(&mut self, event_loop: &ActiveEventLoop, error: UiError) {
         self.failure = Some(error);
         event_loop.exit();
@@ -144,6 +159,10 @@ impl ApplicationHandler<AppEvent> for App {
                 running.key_stored_finished(result);
                 Ok(())
             }
+            AppEvent::Credentials(credentials) => {
+                running.credentials_checked(credentials);
+                Ok(())
+            }
             AppEvent::Session(tab, event) => running.session_event(tab, event).map(|close| {
                 if close {
                     event_loop.exit();
@@ -151,7 +170,7 @@ impl ApplicationHandler<AppEvent> for App {
             }),
         };
         if let Err(error) = result {
-            self.fail(event_loop, error);
+            self.handle(event_loop, error);
         }
     }
 
@@ -169,9 +188,8 @@ impl ApplicationHandler<AppEvent> for App {
                 running.scale_changed(scale_factor as f32)
             }
             WindowEvent::RedrawRequested => running.draw(),
-            // What changed while it was hidden was not drawn.
-            WindowEvent::Occluded(false) => {
-                running.request_redraw();
+            WindowEvent::Occluded(occluded) => {
+                running.occlusion_changed(occluded);
                 Ok(())
             }
             WindowEvent::ModifiersChanged(modifiers) => {
@@ -198,7 +216,7 @@ impl ApplicationHandler<AppEvent> for App {
             _ => Ok(()),
         };
         if let Err(error) = result {
-            self.fail(event_loop, error);
+            self.handle(event_loop, error);
         }
     }
 }

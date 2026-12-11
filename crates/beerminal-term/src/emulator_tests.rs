@@ -48,6 +48,12 @@ fn scrollback_lines_shift_into_view() {
 
 /// An emulator with local nonce `1111...` whose shell events are collected.
 fn emulator() -> (Emulator, Arc<Mutex<Vec<ShellEvent>>>) {
+    emulator_with(BlockSpacing::NONE)
+}
+
+const ONE_ROW: BlockSpacing = BlockSpacing { before_output: 1, after_output: 1 };
+
+fn emulator_with(block_spacing: BlockSpacing) -> (Emulator, Arc<Mutex<Vec<ShellEvent>>>) {
     let events = Arc::new(Mutex::new(Vec::new()));
     let collected = Arc::clone(&events);
     let sink: EventSink = Arc::new(move |event| {
@@ -58,7 +64,7 @@ fn emulator() -> (Emulator, Arc<Mutex<Vec<ShellEvent>>>) {
     let (input, _queue) = std::sync::mpsc::channel();
     let listener = SessionListener::new(sink, Palette::default_dark(), input);
     let nonce = SessionNonce::from_random([0x11; 16]);
-    (Emulator::new(GridSize::new(40, 5), 100, Some(nonce), listener), events)
+    (Emulator::new(GridSize::new(40, 8), 100, block_spacing, Some(nonce), listener), events)
 }
 
 fn mark(nonce: &SessionNonce, event: &str) -> Vec<u8> {
@@ -127,6 +133,100 @@ fn a_declined_or_unanswered_request_trusts_nothing() {
 }
 
 #[test]
+fn an_answer_that_comes_too_late_is_not_given() {
+    let (mut emulator, _events) = emulator();
+    let local = SessionNonce::from_random([0x11; 16]);
+    emulator.process(&mark(&local, "command-start;cmd=ssh web"));
+    emulator.process(&mark(&local, "remote-request;dest=web"));
+    // The shell has given up waiting and ssh is already talking to the server.
+    let Some(long_ago) = Instant::now().checked_sub(REMOTE_ANSWER_WINDOW) else { return };
+    emulator.pending_remote = Some(("web".to_owned(), long_ago));
+    assert!(!emulator.accept_remote(SessionNonce::from_random([0x22; 16])));
+    assert!(!emulator.reject_remote(), "nor is a refusal typed");
+    assert!(emulator.remotes.is_empty());
+}
+
+#[test]
 fn lines_above_the_view_are_dropped() {
     assert_eq!(visible_point(-4, 0, 3), None);
+}
+
+/// The rows of the screen, without trailing spaces or trailing empty rows.
+fn screen_of(emulator: &Emulator) -> Vec<String> {
+    let mut snapshot = ScreenSnapshot::new(GridSize::new(40, 8));
+    emulator.snapshot(&mut snapshot);
+    let mut rows: Vec<String> = (0..8)
+        .map(|row| snapshot.row(row).iter().map(|cell| cell.ch).collect::<String>())
+        .map(|row| row.trim_end().to_owned())
+        .collect();
+    while rows.last().is_some_and(String::is_empty) {
+        rows.pop();
+    }
+    rows
+}
+
+#[test]
+fn the_output_of_a_command_is_set_apart_by_empty_rows() {
+    let (mut emulator, _events) = emulator_with(ONE_ROW);
+    let local = SessionNonce::from_random([0x11; 16]);
+    emulator.process(b"> ls\r\n");
+    emulator.process(&mark(&local, "command-start;cmd=ls"));
+    emulator.process(b"a.txt\r\nb.txt\r\n");
+    emulator.process(&mark(&local, "command-end;status=0"));
+    emulator.process(b"> ");
+    assert_eq!(screen_of(&emulator), ["> ls", "", "a.txt", "b.txt", "", ">"]);
+    let block = emulator.last_block().unwrap();
+    assert_eq!(
+        emulator.block_output(block.id).as_deref(),
+        Some("a.txt\nb.txt\n"),
+        "only its output"
+    );
+}
+
+#[test]
+fn the_rows_above_and_below_the_output_are_chosen_separately() {
+    let spacing = BlockSpacing { before_output: 0, after_output: 2 };
+    let (mut emulator, _events) = emulator_with(spacing);
+    let local = SessionNonce::from_random([0x11; 16]);
+    emulator.process(b"> ls\r\n");
+    emulator.process(&mark(&local, "command-start;cmd=ls"));
+    emulator.process(b"a.txt\r\n");
+    emulator.process(&mark(&local, "command-end;status=0"));
+    emulator.process(b"> ");
+    assert_eq!(screen_of(&emulator), ["> ls", "a.txt", "", "", ">"]);
+}
+
+#[test]
+fn a_command_that_prints_nothing_gets_a_single_empty_row() {
+    let (mut emulator, _events) = emulator_with(ONE_ROW);
+    let local = SessionNonce::from_random([0x11; 16]);
+    emulator.process(b"> cd fotos\r\n");
+    emulator.process(&mark(&local, "command-start;cmd=cd fotos"));
+    emulator.process(&mark(&local, "command-end;status=0"));
+    emulator.process(b"> ");
+    assert_eq!(screen_of(&emulator), ["> cd fotos", "", ">"]);
+}
+
+#[test]
+fn an_unfinished_last_line_is_left_for_the_shell_to_end() {
+    let (mut emulator, _events) = emulator_with(ONE_ROW);
+    let local = SessionNonce::from_random([0x11; 16]);
+    emulator.process(b"> printf x\r\n");
+    emulator.process(&mark(&local, "command-start;cmd=printf x"));
+    emulator.process(b"x");
+    emulator.process(&mark(&local, "command-end;status=0"));
+    emulator.process(b"%\r\n> ");
+    assert_eq!(screen_of(&emulator), ["> printf x", "", "x%", ">"]);
+}
+
+#[test]
+fn rows_are_as_the_shell_left_them_when_spacing_is_off() {
+    let (mut emulator, _events) = emulator();
+    let local = SessionNonce::from_random([0x11; 16]);
+    emulator.process(b"> ls\r\n");
+    emulator.process(&mark(&local, "command-start;cmd=ls"));
+    emulator.process(b"a.txt\r\n");
+    emulator.process(&mark(&local, "command-end;status=0"));
+    emulator.process(b"> ");
+    assert_eq!(screen_of(&emulator), ["> ls", "a.txt", ">"]);
 }

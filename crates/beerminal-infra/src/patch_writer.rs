@@ -1,5 +1,6 @@
 //! Safe replacement of a file's contents.
 
+use crate::atomic_write::{write_atomically, Access};
 use std::fs::{self, DirBuilder, OpenOptions};
 use std::io::{ErrorKind, Write};
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
@@ -52,20 +53,8 @@ impl PatchWriter for BackedUpWriter {
         }
         self.back_up(path, &current).map_err(describe)?;
 
-        // Write next to the file and rename over it: readers see the old
-        // contents or the new ones, never a half-written file.
-        let directory = path.parent().ok_or_else(|| "the file has no directory".to_owned())?;
-        let name = path.file_name().ok_or_else(|| "the file has no name".to_owned())?;
-        let temporary =
-            directory.join(format!(".{}.beerminal-{}", name.to_string_lossy(), std::process::id()));
-        let permissions = fs::metadata(path).map_err(describe)?.permissions();
-        let written = fs::write(&temporary, new)
-            .and_then(|()| fs::set_permissions(&temporary, permissions))
-            .and_then(|()| fs::rename(&temporary, path));
-        if written.is_err() {
-            let _ = fs::remove_file(&temporary);
-        }
-        written.map_err(describe)
+        // The file keeps the permissions it had (a script stays runnable).
+        write_atomically(path, new.as_bytes(), Access::AsBefore).map_err(describe)
     }
 }
 

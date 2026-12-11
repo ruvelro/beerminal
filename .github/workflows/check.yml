@@ -1,0 +1,47 @@
+# Runs the project's single verification entry point (script/check) on macOS,
+# the only platform Beerminal is built and tested on.
+name: check
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# A newer push to the same branch makes the run in progress pointless.
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    env:
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Rust toolchain
+        run: |
+          rustup toolchain install stable --profile minimal --component rustfmt,clippy
+          rustup default stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      # script/check refuses to pass without the two dependency audits.
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deny,cargo-audit
+
+      # The integration tests skip themselves when a shell is missing; a run
+      # that tested nothing must not look green.
+      - name: Shells the integration tests need
+        run: |
+          test -x /bin/zsh
+          test -x /bin/bash
+
+      - name: script/check
+        run: script/check

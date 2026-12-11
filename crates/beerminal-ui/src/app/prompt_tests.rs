@@ -80,6 +80,7 @@ impl Harness {
         };
         let options = SessionOptions {
             scrollback_lines: 500,
+            block_spacing: beerminal_term::BlockSpacing::NONE,
             palette: Palette::default_dark(),
             integration: Some(IntegrationPaths {
                 directory: home.join("integration"),
@@ -542,6 +543,9 @@ fn each_server_has_its_own_history_and_local_files_are_not_offered_there() {
     // Tab is left to the remote shell's own completion.
     harness.type_text("cat archivo-l");
     assert_eq!(harness.named(NamedKey::Tab, Modifiers::NONE), KeyResult::SentToShell);
+    // Let the server finish answering what was asked while typing: an
+    // interruption in the middle of an answer leaves stray text on its line.
+    harness.settle();
     harness.session.write_input(vec![0x03]).unwrap();
     harness.wait_for_prompt();
 
@@ -623,6 +627,27 @@ fn a_mistyped_command_is_offered_fixed_at_the_next_prompt() {
 }
 
 #[test]
+fn after_making_a_directory_going_into_it_is_offered() {
+    let Some(mut harness) = Harness::new("followup", "") else {
+        return;
+    };
+    harness.run("mkdir 'mis fotos'");
+    assert_eq!(harness.cursor_row(true), "listo> cd 'mis fotos'", "offered as a suggestion");
+    assert!(!harness.screen().contains("¿Querías decir"), "it fixes nothing");
+    assert_eq!(harness.prompt.line(), Some(""), "nothing is typed for the user");
+
+    harness.named(NamedKey::Right, Modifiers::NONE);
+    assert_eq!(harness.prompt.line(), Some("cd 'mis fotos'"));
+    harness.enter();
+    assert_eq!(harness.session.last_block().unwrap().exit_code, Some(0));
+    assert_eq!(harness.cursor_row(true), "listo>", "offered once");
+
+    harness.run("mkdir 'mis fotos'");
+    harness.run("mkdir 'mis fotos'");
+    assert_eq!(harness.cursor_row(true), "listo>", "it failed: there is nothing new to enter");
+}
+
+#[test]
 fn the_likeliest_path_is_offered_while_typing_and_right_takes_it() {
     let prepare = |home: &Path| {
         fs::create_dir_all(home.join("proyectos/web")).unwrap();
@@ -645,4 +670,44 @@ fn the_likeliest_path_is_offered_while_typing_and_right_takes_it() {
     harness.run("cd ../..");
     harness.type_text("cd p");
     assert_eq!(harness.cursor_row(true), "listo> cd proyectos/web/", "from the history");
+}
+
+/// The local file system, counting how many directories it lists.
+struct CountingFiles(std::sync::atomic::AtomicUsize);
+
+impl beerminal_core::ports::FileSystem for CountingFiles {
+    fn exists(&self, path: &Path) -> bool {
+        LocalFileSystem.exists(path)
+    }
+
+    fn read(&self, path: &Path, max_bytes: u64) -> Option<Vec<u8>> {
+        LocalFileSystem.read(path, max_bytes)
+    }
+
+    fn list_dir(&self, path: &Path, limit: usize) -> Option<Vec<beerminal_core::ports::DirEntry>> {
+        self.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        LocalFileSystem.list_dir(path, limit)
+    }
+}
+
+#[test]
+fn drawing_the_same_line_again_does_not_list_directories_again() {
+    let prepare = |home: &Path| fs::create_dir_all(home.join("proyectos")).unwrap();
+    let Some(mut harness) = Harness::prepared("inline-cache", "", prepare) else { return };
+    let files = Arc::new(CountingFiles(std::sync::atomic::AtomicUsize::new(0)));
+    harness.prompt.files = files.clone();
+    let listed = || files.0.load(std::sync::atomic::Ordering::Relaxed);
+
+    harness.type_text("cd pro");
+    assert_eq!(harness.cursor_row(true), "listo> cd proyectos/");
+    let after_first_frame = listed();
+    assert!(after_first_frame > 0);
+    for _ in 0..10 {
+        assert_eq!(harness.cursor_row(true), "listo> cd proyectos/");
+    }
+    assert_eq!(listed(), after_first_frame, "one look per text, not per frame");
+
+    harness.type_text("y");
+    harness.cursor_row(true);
+    assert!(listed() > after_first_frame, "a new text is looked up again");
 }

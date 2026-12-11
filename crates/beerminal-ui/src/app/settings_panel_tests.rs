@@ -55,7 +55,7 @@ fn numbers_are_typed_and_checked() {
     let config = Config::default();
     let mut panel = at("font.size");
     assert_eq!(named(&mut panel, NamedKey::Enter, &config), SettingsAction::Stay);
-    assert!(panel.lines(&config).iter().any(|line| line.text.ends_with("13▏")));
+    assert!(panel.lines(&config).iter().any(|line| line.text.ends_with("14▏")));
     named(&mut panel, NamedKey::Backspace, &config);
     panel.insert("4,5");
     let action = named(&mut panel, NamedKey::Enter, &config);
@@ -142,4 +142,37 @@ fn the_selection_stays_inside_the_list_and_in_view() {
     let lines = panel.lines(&config);
     assert_eq!(lines.len(), MAX_VISIBLE + 2);
     assert!(lines[MAX_VISIBLE].selected, "the last row is the last one shown");
+}
+
+#[test]
+fn settings_are_listed_under_their_sections_and_tab_goes_to_the_next_one() {
+    let config = Config::default();
+    let mut panel = SettingsPanel::default();
+    let lines = panel.lines(&config);
+    assert_eq!(lines[1].text, "Texto y espaciado");
+    assert!(lines[2].selected && lines[2].text.starts_with("  Fuente"), "{}", lines[2].text);
+    assert!(lines.iter().any(|line| line.text == "Aspecto" && !line.selected));
+
+    named(&mut panel, NamedKey::Tab, &config);
+    assert_eq!(panel.selected, at("window.padding").selected);
+    // After the last section, back to the first.
+    (0..20).for_each(|_| {
+        if rows()[panel.selected].section() != text::AI_SECTION {
+            named(&mut panel, NamedKey::Tab, &config);
+        }
+    });
+    assert_eq!(rows()[panel.selected].section(), text::AI_SECTION);
+    named(&mut panel, NamedKey::Tab, &config);
+    assert_eq!(panel.selected, 0);
+}
+
+#[test]
+fn each_section_is_listed_once() {
+    let sections: Vec<&str> = rows().iter().map(|row| row.section()).collect();
+    let mut once = sections.clone();
+    once.dedup();
+    let mut sorted = once.clone();
+    sorted.sort_unstable();
+    sorted.dedup();
+    assert_eq!(once.len(), sorted.len(), "a section is split: {once:?}");
 }

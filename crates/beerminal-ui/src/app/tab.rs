@@ -1,11 +1,12 @@
 //! One tab: a shell session and everything the window knows about it.
 
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use beerminal_core::history::HistoryService;
 use beerminal_core::ports::{
-    AiProvider, EventSink, FileSystem, PatchWriter, Settings, TerminalSession,
+    AiProvider, EventSink, FileSystem, PatchWriter, SessionEvent, Settings, TerminalSession,
 };
 use beerminal_core::screen::{CellPixels, GridSize, ScreenSnapshot};
 use beerminal_core::shell::{ShellContext, ShellScope};
@@ -43,6 +44,11 @@ pub(crate) struct Tab {
     pub(super) attention: bool,
     /// What the status bar tells about this tab.
     pub(super) status: TabStatus,
+    /// Set by the session's thread when it has told the window that the
+    /// screen changed, and cleared by the window when it takes note. While
+    /// set, further changes are not announced: a program that floods the
+    /// terminal produces one wake-up per look, not one per read.
+    content_announced: Arc<AtomicBool>,
 }
 
 impl Tab {
@@ -53,6 +59,12 @@ impl Tab {
         }
         let folder = self.cwd.as_deref().and_then(|cwd| cwd.file_name());
         folder.map_or_else(|| UNTITLED_TAB.to_owned(), |name| name.to_string_lossy().into_owned())
+    }
+
+    /// The window is about to look at this tab's screen: later changes must
+    /// be announced again. To be called before the screen is read.
+    pub(super) fn content_seen(&self) {
+        self.content_announced.store(false, Ordering::Release);
     }
 
     /// Remembers where the local shell is, to open new tabs there.
@@ -104,9 +116,15 @@ impl TabFactory {
         let config = &request.settings.config;
 
         let proxy = self.proxy.clone();
+        let content_announced = Arc::new(AtomicBool::new(false));
+        let announced = Arc::clone(&content_announced);
         let sink: EventSink = Arc::new(move |event| {
-            // Fails only when the window is already closing.
-            let _ = proxy.send_event(AppEvent::Session(id, event));
+            let repeated = matches!(event, SessionEvent::ContentChanged)
+                && announced.swap(true, Ordering::AcqRel);
+            if !repeated {
+                // Fails only when the window is already closing.
+                let _ = proxy.send_event(AppEvent::Session(id, event));
+            }
         });
         let session = (self.session_factory)(SessionRequest {
             grid: request.grid,
@@ -129,6 +147,7 @@ impl TabFactory {
             cwd: request.working_directory,
             attention: false,
             status: TabStatus::default(),
+            content_announced,
         })
     }
 }

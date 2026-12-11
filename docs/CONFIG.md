@@ -39,13 +39,20 @@ La variable de entorno `BEERMINAL_CONFIG_DIR` cambia la carpeta de configuració
 ```toml
 [font]
 family = "Menlo"        # nombre de la fuente
-size = 13               # de 6 a 72
+size = 14               # de 6 a 72
+line_height = 1.2       # alto de cada línea, de 1 a 2 veces el tamaño de la letra
 
 [window]
-padding = 6             # margen alrededor del texto, de 0 a 64
+padding = 8             # margen alrededor del texto, de 0 a 64
 
 [scrollback]
-lines = 10000           # hasta 100000; se aplica a las sesiones nuevas
+lines = 5000            # hasta 100000; se aplica a las sesiones nuevas. Cada línea ocupa
+                        # memoria según el ancho de la ventana (ver abajo)
+
+[blocks]
+lines_before_output = 1 # líneas en blanco entre el comando y su respuesta, de 0 a 3
+lines_after_output = 1  # líneas en blanco entre la respuesta y el siguiente prompt, de 0 a 3
+                        # las dos se aplican a las sesiones nuevas
 
 [theme]
 name = "beerminal-dark" # tema fijo
@@ -66,7 +73,7 @@ integration = "ask"     # integrar la shell de los servidores: "ask", "always" o
 [ai]
 provider = "none"       # "anthropic", "openai" (o compatible), "ollama", "openrouter" o "chatgpt"; "none" lo desactiva
 model = "claude-opus-5-5"   # opcional con anthropic, openrouter y chatgpt; obligatorio con los demás
-endpoint = "https://..."    # opcional; https salvo en localhost
+endpoint = "https://..."    # opcional; https salvo en localhost; sin usuario@ en la dirección
 automatic = false       # true: explicar cada fallo sin pulsar ⌘I
 
 [editor]
@@ -94,6 +101,11 @@ show = true             # barra inferior: IA (y su interruptor «auto»), SSH, c
 [snippets]              # comandos guardados para la paleta (⌘P); {{hueco}} se pregunta al usarlo
 desplegar = "git push && ssh {{servidor}} ./deploy.sh {{rama}}"
 ```
+
+El historial de pantalla es lo que más memoria gasta: cada línea guardada ocupa una fila entera
+del ancho de la ventana, tenga el texto que tenga. Con 110 columnas son unos 3 KB por línea, es
+decir, unos 15 MB por pestaña con las 5 000 líneas llenas; con una ventana el doble de ancha, el
+doble. Súbelo si quieres más historial y bájalo si abres muchas pestañas.
 
 Temas incluidos: `beerminal-dark`, `beerminal-light`, `dracula`, `solarized-dark`.
 
@@ -146,7 +158,7 @@ calcula a partir del fondo y el texto. Si existen `nombre.toml` y `nombre.itermc
 | ⌘I | Explicar con IA el último comando fallido |
 | ⌥⌘Z | Deshacer el último cambio de archivo aplicado por la IA |
 | ⇧Re Pág / ⇧Av Pág | Recorrer el historial de pantalla |
-| ⌘+clic | Abrir un enlace `http`, `https` o `file`. El enlace se subraya al pasar el ratón por encima y, con ⌘ pulsada, el puntero cambia a una mano |
+| ⌘+clic | Abrir un enlace `http` o `https` en el navegador. Un enlace `file` solo se muestra en el Finder, nunca se abre (abrir un script lo ejecutaría). El enlace se subraya al pasar el ratón por encima y, con ⌘ pulsada, el puntero cambia a una mano |
 | Doble / triple clic | Seleccionar palabra / línea |
 | ⇧+arrastrar | Seleccionar texto aunque el programa capture el ratón |
 | Arrastrar más allá del borde | La selección sigue y el historial de pantalla se desplaza, más rápido cuanto más lejos |
@@ -236,11 +248,16 @@ solo por tu usuario, como indica la guía de OpenAI. Al cerrarla se revoca en Op
 
 Cuando un comando falla aparece `✗ código N · ⌘I: explicar con IA`. Al pulsar `⌘I`:
 
-- La primera vez con cada proveedor ves exactamente lo que se va a enviar y decides (Intro o Esc).
+- La primera vez con cada proveedor ves exactamente lo que se va a enviar y decides (`⌘Intro` o Esc; un Intro a secas no envía nada).
 - La respuesta explica el fallo y puede proponer **un comando**, que Intro coloca en la línea sin
-  ejecutarlo, o **un cambio en un archivo** del proyecto, que Intro aplica y `⌥⌘Z` deshace.
+  ejecutarlo, o **un cambio en un archivo** del proyecto, que `⌘Intro` aplica y `⌥⌘Z` deshace.
+  Intro a secas nunca escribe en disco.
+- Lo que se va a enviar y el cambio propuesto se leen enteros con `↑`/`↓` y Re Pág/Av Pág. Los
+  atajos de la ventana (`⌘T`, `⌘W`, `⌘,`…) siguen funcionando con el panel abierto.
 - Los secretos se ocultan antes de enviar nada, y los cambios de archivo nunca salen del
   directorio en el que falló el comando.
+- Si el comando propuesto tiene varias líneas y la shell no admite pegado delimitado (bash 3.2),
+  no se coloca: se copia al portapapeles, porque colocarlo ejecutaría sus primeras líneas.
 
 ## Pestañas, erratas y avisos
 
@@ -250,6 +267,25 @@ Cuando un comando falla aparece `✗ código N · ⌘I: explicar con IA`. Al pul
   muestra en gris y pregunta «¿Querías decir…?» en la última línea: `→` la acepta, cualquier otra
   tecla la descarta. También en los servidores, con los comandos de su shell. Entre candidatos igual
   de cercanos gana el que tiene las mismas letras en otro orden. No se usa IA ni se ejecuta nada.
+- Cuando un comando sencillo termina bien, el siguiente prompt ofrece en gris el paso que suele
+  venir después: `→` lo escribe en la línea (no lo ejecuta), cualquier otra tecla lo descarta.
+  - `mkdir carpeta`, `git init carpeta`, `cargo new carpeta` → `cd carpeta`
+  - `git clone url [carpeta]` → `cd` a la carpeta creada
+  - `git add …` → `git commit`, y `git commit …` → `git push` (no tras `--amend`)
+  - `python3 -m venv .venv` → `source .venv/bin/activate`
+  - `chmod +x archivo` → `./archivo`
+
+  Los nombres se repiten tal como los escribiste, con sus comillas. No se ofrece nada si la línea
+  tenía algo más que ese comando (`&&`, `;`, `|`, `$…`) o una opción que Beerminal no conoce.
+- La respuesta de cada comando queda separada por líneas en blanco arriba y abajo
+  (`blocks.lines_before_output` y `blocks.lines_after_output`; con 0 no se deja ninguna). Las pone
+  Beerminal, no la shell: necesita la integración, vale igual en los servidores, y un comando que
+  no imprime nada deja solo las de arriba. Si tu prompt ya añade la suya (`add_newline` de
+  Starship), pon a 0 la de abajo. El antiguo `blocks.spacing = true|false` se sigue leyendo y
+  equivale a poner las dos a 1 o a 0.
+- Todo el texto usa un mismo tamaño de letra: la pantalla es una rejilla de celdas iguales, así
+  que la línea del comando y su respuesta no pueden tener tamaños distintos. Lo que las separa es
+  `font.line_height` (aire entre líneas) y las líneas en blanco de arriba.
 - Cuando un programa hace sonar la campana suena la alerta de macOS (`bell.sound = false` la
   silencia); si la ventana está en segundo plano, el icono del Dock pide atención, y si es otra
   pestaña, se marca con `•`.

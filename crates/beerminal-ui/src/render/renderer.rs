@@ -41,10 +41,11 @@ impl TerminalRenderer {
         gpu: &Gpu,
         font_family: &str,
         font_px: f32,
+        line_height: f32,
         padding: f32,
     ) -> Result<Self, UiError> {
         let mut font_system = load_font_system(font_family);
-        let fit = fit_font(&mut font_system, font_family, font_px)?;
+        let fit = fit_font(&mut font_system, font_family, font_px, line_height)?;
         let layout = Layout {
             cell: fit.cell,
             font_px: fit.font_px,
@@ -80,13 +81,14 @@ impl TerminalRenderer {
         &mut self,
         font_family: &str,
         font_px: f32,
+        line_height: f32,
         padding: f32,
     ) -> Result<(), UiError> {
         if font_family != self.font_family {
             self.font_system = load_font_system(font_family);
             self.font_family = font_family.to_owned();
         }
-        let fit = fit_font(&mut self.font_system, font_family, font_px)?;
+        let fit = fit_font(&mut self.font_system, font_family, font_px, line_height)?;
         let Layout { header_extra, footer, .. } = self.layout;
         self.layout =
             Layout { cell: fit.cell, font_px: fit.font_px, padding, header_extra, footer };

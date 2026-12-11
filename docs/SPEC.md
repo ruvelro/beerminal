@@ -30,7 +30,7 @@ revisa antes de seguir.
 |---|---|
 | CPU en reposo | 0 % (ningún temporizador periódico) |
 | RAM, una ventana con una sesión | ≤ 60 MB |
-| RAM por sesión adicional (10 000 líneas de scroll) | ≤ 10 MB |
+| RAM del historial de pantalla, por sesión | unos 3 KB por línea a 110 columnas (≈ 15 MB con las 5 000 por defecto); ver abajo |
 | Arranque en frío hasta prompt | ≤ 150 ms |
 | Latencia tecla → píxel | ≤ 10 ms |
 | Binario | ≤ 15 MB |
@@ -62,6 +62,17 @@ Desglose del arranque (2026-12-01, primer fotograma a los 156–157 ms con la ve
 Unos 133 ms son de AppKit y winit y unos 10 ms son código propio. El objetivo de 150 ms no es
 alcanzable sin sustituir la capa de ventana; se deja como está y el objetivo pasa a ser no
 añadir trabajo propio al arranque.
+
+Historial de pantalla (2026-12-08, 111 columnas, `seq 1 N` como único programa): 33 MB sin
+salida, 37 MB con 2 000 líneas, 46 MB con 5 000 y 62 MB con 10 000; con 20 000 y 300 000 líneas
+(historial ya lleno a 10 000) se queda en 62–66 MB. El emulador guarda cada línea como una fila
+completa de celdas de 24 bytes, así que el coste es de unos 2,9 KB por línea a ese ancho y crece
+con el ancho de la ventana: a 428 columnas (3440 px) serían unos 10 KB por línea (calculado, no
+medido). El objetivo inicial de 10 MB por 10 000 líneas no es alcanzable con
+`alacritty_terminal`; por eso el valor por defecto de `scrollback.lines` baja de 10 000 a
+5 000: con el historial lleno tras 300 000 líneas la huella medida pasa de 66 a 51 MB.
+Reducirlo de verdad exigiría un historial compacto propio (líneas recortadas a su
+contenido), que queda fuera de esta versión.
 
 El pico de memoria viene de inicializar el dispositivo gráfico (wgpu/Metal), no de las fuentes.
 
@@ -124,8 +135,8 @@ comandos y detectar errores. Visualmente son discretos: una marca en el margen, 
 ### 4.1 Emulación de terminal (M0–M1)
 
 - Compatibilidad xterm-256color y color verdadero, pantalla alternativa, ratón, pegado delimitado.
-- Scroll hacia atrás (10 000 líneas por defecto), selección, copiar/pegar, redimensionado.
-- Enlaces: se abren con ⌘+clic; solo esquemas `http`, `https` y `file`.
+- Scroll hacia atrás (5 000 líneas por defecto), selección, copiar/pegar, redimensionado.
+- Enlaces: se abren con ⌘+clic; solo esquemas `http` y `https`. Los `file` se muestran en el Finder.
 - Fuente y tamaño configurables. Sin ligaduras ni imágenes en la primera versión.
 
 ### 4.2 Editor de entrada (M3)
@@ -278,7 +289,7 @@ solo apuntan hacia dentro.
 |---|---|---|
 | `beerminal-core` | Dominio: bloques, sesiones, historial, editor de línea, resaltado, motor de completado, redacción, temas, propuestas de IA y su validación. Define los puertos. Sin E/S. | Ninguna relevante (`thiserror`, `serde`) |
 | `beerminal-term` | PTY, emulación (`alacritty_terminal`), filtro de marcas de integración, scripts de shell | `alacritty_terminal` |
-| `beerminal-infra` | SQLite, sistema de archivos, índice del PATH, fuentes de completado, configuración, llavero | `rusqlite`, `toml`, `security-framework` |
+| `beerminal-infra` | SQLite, sistema de archivos, configuración, portapapeles, llavero (con `/usr/bin/security`) | `rusqlite`, `toml`, `arboard` |
 | `beerminal-ai` | Clientes HTTP de los proveedores e inicios de sesión (PKCE, ID token) | `ureq` (con rustls), `serde_json`, `ring`, `base64` |
 | `beerminal-ui` | Ventana, renderizado, entrada de teclado y ratón, menús | `winit`, `wgpu`, `glyphon` |
 | `beerminal` | Punto de entrada: construye los adaptadores y los inyecta | — |
@@ -327,7 +338,9 @@ despierta solo cuando hay algo que dibujar.
   fuentes) y `cargo-audit` en el script de verificación.
 - **Tests:** unitarios en el núcleo para toda la lógica; tests de tabla para tokenizador, redactor y
   validación de parches; tests de integración con una PTY real para las marcas de shell.
-- **Verificación única:** `script/check` ejecuta `fmt`, `clippy`, tests, `deny` y `audit`.
+- **Verificación única:** `script/check` ejecuta `fmt`, `clippy`, tests, `deny` y `audit`. En GitHub
+  Actions (`.github/workflows/check.yml`) corre en macOS con cada pull request y cada cambio en
+  `main`.
 - **Idioma:** código, identificadores y comentarios en inglés; documentación de usuario en español.
 
 ## 7. Seguridad
@@ -335,7 +348,7 @@ despierta solo cuando hay algo que dibujar.
 | Riesgo | Mitigación |
 |---|---|
 | Salida de un programa que falsifica marcas de integración | Nonce de sesión en todas las marcas |
-| Secuencias de escape peligrosas | Escritura del portapapeles (OSC 52) pide confirmación; lectura desactivada; consultas que devuelven el título u otros datos al programa, desactivadas |
+| Secuencias de escape peligrosas | Portapapeles por secuencia de escape (OSC 52) desactivado, tanto escribir como leer; consultas que devuelven el título u otros datos al programa, desactivadas |
 | Pegado malicioso | Pegado delimitado; aviso si el texto pegado tiene varias líneas o caracteres de control |
 | Fuga de secretos a la IA | Redacción obligatoria, vista previa del envío, consentimiento inicial, límite de tamaño |
 | Respuesta de la IA manipulada por la salida del terminal | La respuesta es dato no fiable: esquema estricto, ninguna acción sin confirmación, aviso en comandos destructivos |
@@ -357,7 +370,7 @@ Los logs nunca contienen comandos, salida ni claves; solo eventos y errores inte
 | Configuración | `~/.config/beerminal/config.toml` |
 | Temas del usuario | `~/.config/beerminal/themes/*.toml` |
 | Snippets | `~/.config/beerminal/snippets.toml` |
-| Historial y estado | `~/Library/Application Support/beerminal/beerminal.db` |
+| Historial y estado | `~/Library/Application Support/beerminal/history.db` |
 | Claves de API | Llavero de macOS |
 
 Una configuración inválida no impide arrancar: se usa el valor por defecto de la clave afectada y
@@ -500,6 +513,36 @@ Cada hito termina con algo usable y con las mediciones del apartado 2 repetidas.
 - **Erratas (M7):** si un comando termina con «orden no encontrada» (127) y hay un único comando
   conocido a una o dos erratas, se ofrece corregido como sugerencia en el siguiente prompt; lo
   mismo con subcomandos de las órdenes con firma conocida (`git stauts`). Nunca se ejecuta solo.
+- **Seguridad, segunda tanda (añadido):** el consentimiento para enviar a la IA pide `⌘Intro`,
+  como aplicar un cambio de archivo; `ai.endpoint` se valida por el host real de la dirección y
+  no admite parte de usuario (`http://localhost:x@otro`); las peticiones a los proveedores no
+  siguen redirecciones, para que la clave no viaje a otra dirección; `ant` solo se usa si es un
+  programa compilado (Apache Ant es un script); y la respuesta a «¿integrar la shell del
+  servidor?» no se teclea pasados 100 s, porque la shell deja de esperarla a los 120 y lo
+  tecleado acabaría en la conexión.
+- **Limpieza (añadido):** las escrituras de archivos de infraestructura pasan por un único
+  `write_atomically` (archivo aparte creado nuevo y privado, `fsync`, renombrado). El editor de
+  línea se mueve y borra por caracteres completos (grafemas): un emoji compuesto o una letra con
+  acento descompuesto ya no se parten. `\~` + Tab completa dentro del archivo llamado `~`, no en
+  la carpeta personal. Queda como límite que los acentos descompuestos (NFD) no se dibujan: la
+  rejilla guarda un carácter por celda.
+- **Arranque de bash (corregido):** con la configuración regional en UTF-8, bash 3.2 (el de
+  macOS) tardaba unos 26 s en dar el primer prompt: sustituir miles de saltos de línea en una
+  cadena larga es cuadrático en esa versión. La lista de comandos se une ahora con `tr` y las
+  respuestas sobre archivos se codifican línea a línea. Lo destapó el CI, cuyo entorno usa UTF-8;
+  los tests de bash fijan ya esa configuración.
+- **Siguiente paso (añadido):** tras un comando sencillo que termina bien se ofrece el paso
+  habitual en el siguiente prompt, por el mismo camino que las erratas y sin panel: `cd` tras
+  `mkdir`, `git clone`, `git init` y `cargo new`; `git commit` tras `git add`; `git push` tras
+  `git commit`; activar el entorno tras `python -m venv`; ejecutar tras `chmod +x`. La línea se
+  parte en palabras sin interpretarla: con un metacarácter sin comillas o una opción desconocida
+  no se ofrece nada, y los nombres se repiten literales, con sus comillas.
+- **Aire entre bloques (añadido):** `blocks.spacing` (activo por defecto) deja una fila vacía
+  entre el comando y su salida y otra antes del prompt. La inserta el emulador al ver las marcas
+  `command-start` y `command-end`, no la shell, así vale para zsh, bash y servidores sin tocar sus
+  scripts. La segunda fila solo se añade si hubo salida y el cursor quedó al principio de una
+  línea; las filas vacías no forman parte de la salida del bloque que se envía a la IA. Tamaño de
+  letra por defecto 14 (antes 13) y margen 8 (antes 6).
 - **Notificaciones (M7):** al terminar un comando de `notify.after_seconds` o más con la ventana
   sin foco o en otra pestaña. Se envían con `osascript`, pasando los textos como argumentos y no
   como código. macOS las muestra a nombre de «Editor de scripts».
@@ -620,6 +663,75 @@ Cada hito termina con algo usable y con las mediciones del apartado 2 repetidas.
   SSH solo están probados en tests. `⏵` y `⇄` no están en la fuente y salían como recuadros.
 - **Dependencias:** `serde_json` sube a 1.0.157 por RUSTSEC-2026-0649 y -0650 (JSON no fiable
   podía desbordar la pila).
+- **Auditoría de seguridad (2026-12-08):** cinco arreglos tras revisar el proyecto entero.
+  - *Comando de la IA:* si el editor no está activo y el programa no admite pegado delimitado,
+    un comando de varias líneas ya no se envía (cada salto valía por un Intro y ejecutaba las
+    líneas anteriores): se copia al portapapeles y se avisa. De la respuesta se quitan también
+    los caracteres invisibles (marcas de dirección y de ancho cero), que permitían mostrar un
+    comando distinto del que se colocaba. El aviso de comando destructivo mira todas las líneas
+    y reconoce `rm -R`, rutas completas (`/usr/bin/sudo`), `>/dev/…` sin espacio y
+    `bash <(curl …)`.
+  - *Enlaces `file://`:* ⌘+clic ya no los abre (un `.command` o una `.app` se ejecutaban); se
+    muestran en el Finder con `open -R`, y solo si nombran una ruta absoluta de esta máquina.
+  - *Tab:* un `~` o `$` inicial solo se deja sin escapar si lo tecleó el usuario. Una carpeta
+    llamada `~` se completa como `\~/`, no como la carpeta personal.
+  - *Redacción:* la salida que va a la IA usa un redactor de texto (`redact_text`), línea a
+    línea y sin sintaxis de shell: antes un `#` o un apóstrofo en la salida dejaban pasar lo
+    que venía detrás. Se redacta antes de recortar. Formas nuevas, también en el historial:
+    `nombre: valor` y JSON, parámetros de URL, `Authorization` entre comillas, `curl -u`,
+    `mysql -p…`, `sshpass -p`, `docker login -p`, nombres acabados en `password`, `token`,
+    `secret` o `_KEY`, claves PGP y más prefijos de token (Stripe, Google, AWS temporal, npm,
+    Hugging Face, SendGrid). El comando de las notificaciones también pasa por la redacción.
+  - *Panel de la IA:* Intro ya no aplica un cambio de archivo; hace falta `⌘Intro`, para que
+    un Intro tecleado a ciegas no escriba en disco. Lo que se envía y lo que se aplica se
+    leen enteros desplazando con `↑`/`↓` (antes solo se veían 10 líneas). El panel deja pasar
+    los atajos de la ventana.
+  - *Sin probar en la ventana:* todo lo anterior tiene pruebas automáticas; ninguno de los
+    cinco se ha comprobado a mano.
+- **Errores por pestaña (2026-12-08):** un fallo de la sesión de una pestaña (la shell no
+  arranca al pulsar `⌘T`, o ya no admite escritura) se muestra como aviso en la última línea y
+  el resto de pestañas sigue. Antes cualquier error cerraba la ventana entera. Los fallos de la
+  ventana o del dispositivo gráfico siguen siendo fatales. Sin probar en la ventana.
+- **Franjas de las barras (2026-12-08):** la franja de la barra de pestañas y la de la barra
+  inferior se dibujan como una pieza por columna, no como un rectángulo del ancho de la ventana.
+  Cada rectángulo se rasteriza en el atlas de glifos, que es cuadrado, crece hasta que cabe el
+  más ancho y no encoge: una ventana de 3000 px lo llevaba a 4096×4096 (unos 16 MB). Medido en
+  pantalla 1x con la ventana por defecto (900 px), tapada: 31 MB después, 31–35 MB antes (ahí
+  el atlas era de 1 MB, dentro del ruido). El ahorro en Retina o maximizado está calculado,
+  no medido. Comprobado en una captura que las barras siguen llegando a los bordes.
+- **Hilo de la interfaz y reposo (2026-12-08):**
+  - *Salida de la PTY:* el hilo lector avisa una sola vez de que la pantalla cambió y no
+    vuelve a avisar hasta que la ventana toma nota; antes encolaba un evento por lectura. Una
+    pestaña en segundo plano con salida continua ya no despierta la ventana.
+  - *Salida del bloque:* solo se recoge (recorre el historial de pantalla) cuando el comando
+    falla de una forma que se va a ofrecer explicar, no en cada comando de cada pestaña. Con
+    `ai.automatic`, un `grep` sin coincidencias o un Ctrl-C ya no muestran «No hay ningún
+    comando fallido que explicar».
+  - *Ventana tapada:* se guarda lo que dice macOS (`Occluded`); mientras está tapada no se
+    construye el fotograma ni corre el cronómetro de la barra inferior. Al destaparse se dibuja.
+  - *Llavero:* el panel de ajustes se abre con lo último que se supo y consulta la clave y la
+    cuenta en otro hilo; antes lanzaba `security` en el hilo de la interfaz al abrir y en cada
+    cambio, y se congelaba si macOS pedía permiso.
+  - *Historial:* el recorte a `history.entries` se hace también en la primera inserción de
+    cada conexión; antes solo cada 200 inserciones de una misma pestaña y arranque, con lo que
+    casi nunca se aplicaba.
+  - *Comprobado:* con una riada de 300 000 líneas la última se dibuja y la CPU vuelve a 0,0 %.
+    Tras esa riada la huella era de 67 MB con el historial de pantalla lleno: es el coste de la
+    rejilla del emulador, explicado en el apartado 2. La oclusión
+    y el panel de ajustes no se han probado a mano.
+  - *Fuera del hilo de la interfaz (segunda tanda):* el historial se escribe en un hilo propio
+    (`BackgroundHistory`): guardar un comando y su resultado solo encola, y lo encolado se termina
+    al cerrar. Las preguntas al sistema de archivos pasan por `BoundedFileSystem`, que espera
+    60 ms como mucho (2 s para leer un archivo) y, mientras un volumen sigue colgado, contesta
+    «no se sabe» al instante. La sugerencia en línea se calcula una vez por texto de la línea, no
+    en cada fotograma.
+- **Ajustes por secciones:** el panel (⌘,) agrupa los ajustes bajo el nombre de su sección
+  y Tab salta a la siguiente. Nuevos: `font.line_height` (1 a 2) y las líneas en blanco antes
+  y después de la respuesta por separado (`blocks.lines_before_output`,
+  `blocks.lines_after_output`, 0 a 3), que sustituyen a `blocks.spacing`.
+- **Icono:** una jarra de cerveza con un prompt en el cristal, dibujada con formas en
+  `script/icon.swift`. `script/icon` genera `assets/Beerminal.icns`, que se guarda en el
+  repositorio y `script/bundle` copia a la aplicación.
 - **Nombre:** el programa se presenta como «🍺 Beerminal» (título de la ventana y nombre de la
   aplicación). El ejecutable, el identificador y las carpetas siguen siendo `beerminal`.
 - **Mensajes:** los avisos de configuración mezclan español con el detalle del error en inglés.

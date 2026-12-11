@@ -1,4 +1,5 @@
-//! The settings panel (⌘,): every setting in a list, changed in place.
+//! The settings panel (⌘,): every setting, listed by sections and changed
+//! in place.
 
 use beerminal_core::config::{Config, ConfigValue, SettingInfo, SettingKind, SETTINGS};
 use beerminal_core::keys::{Key, KeyPress, NamedKey};
@@ -7,8 +8,10 @@ use beerminal_core::screen::{PanelLine, PanelTone};
 use super::keyboard::typed_text;
 use super::settings_text as text;
 
-const MAX_VISIBLE: usize = 14;
-const LABEL_WIDTH: usize = 46;
+const MAX_VISIBLE: usize = 16;
+const LABEL_WIDTH: usize = 44;
+/// Settings are indented under the name of their section.
+const INDENT: &str = "  ";
 /// The API key is shown after this setting.
 const KEY_FOLLOWS: &str = "ai.endpoint";
 const MAX_INPUT_CHARS: usize = 512;
@@ -64,6 +67,31 @@ fn rows() -> Vec<Row> {
     rows
 }
 
+impl Row {
+    fn section(self) -> &'static str {
+        match self {
+            Self::Setting(setting) => text::section(setting.key),
+            Self::ApiKey | Self::Account => text::AI_SECTION,
+        }
+    }
+
+    fn label(self) -> &'static str {
+        match self {
+            Self::Setting(setting) => text::label(setting.key),
+            Self::ApiKey => text::API_KEY_LABEL,
+            Self::Account => text::ACCOUNT_LABEL,
+        }
+    }
+}
+
+/// The first row of the section after the one `selected` is in; after the
+/// last section, the first row of all.
+fn next_section(rows: &[Row], selected: usize) -> usize {
+    let current = rows.get(selected).map(|row| row.section());
+    let later = rows.iter().skip(selected).position(|row| Some(row.section()) != current);
+    later.map_or(0, |offset| selected + offset)
+}
+
 impl SettingsPanel {
     pub(super) fn new(key_stored: bool, account: Option<String>) -> Self {
         Self { key_stored, account, ..Self::default() }
@@ -104,6 +132,7 @@ impl SettingsPanel {
             Key::Named(NamedKey::Escape) => return SettingsAction::Close,
             Key::Named(NamedKey::Up) => self.selected = self.selected.saturating_sub(1),
             Key::Named(NamedKey::Down) => self.selected = (self.selected + 1).min(rows.len() - 1),
+            Key::Named(NamedKey::Tab) => self.selected = next_section(&rows, self.selected),
             Key::Named(NamedKey::Enter) | Key::Char(' ') => return self.change(row, config),
             Key::Named(NamedKey::Backspace | NamedKey::Delete)
                 if row == Row::Account && self.account.is_some() =>
@@ -197,28 +226,37 @@ impl SettingsPanel {
         SettingsAction::Save { key: setting.key, value }
     }
 
-    /// The panel shown over the bottom rows: title, settings and a hint.
+    /// The panel shown over the bottom rows: title, settings under the name
+    /// of their section, and a hint.
     pub(super) fn lines(&self, config: &Config) -> Vec<PanelLine> {
         let rows = rows();
-        // Keep the highlighted row in the window of visible ones.
-        let first = (self.selected + 1).saturating_sub(MAX_VISIBLE);
-        let mut lines = vec![PanelLine::new(text::TITLE, PanelTone::Muted)];
-        for (index, row) in rows.iter().enumerate().skip(first).take(MAX_VISIBLE) {
-            let selected = index == self.selected;
-            let value = match (&self.editing, selected) {
-                (Some(input), true) => typed_value(*row, input),
-                _ => self.value(*row, config),
-            };
-            let label = match row {
-                Row::Setting(setting) => text::label(setting.key),
-                Row::ApiKey => text::API_KEY_LABEL,
-                Row::Account => text::ACCOUNT_LABEL,
-            };
-            let text = format!("{label:<LABEL_WIDTH$}{value}");
-            lines.push(PanelLine { text, selected, tone: PanelTone::Normal });
+        let mut list = Vec::with_capacity(rows.len() + 8);
+        let mut selected_line = 0;
+        for (index, row) in rows.iter().enumerate() {
+            if index == 0 || rows[index - 1].section() != row.section() {
+                list.push(PanelLine::new(row.section(), PanelTone::Muted));
+            }
+            if index == self.selected {
+                selected_line = list.len();
+            }
+            list.push(self.setting_line(*row, index == self.selected, config));
         }
+        // Keep the highlighted row in the window of visible ones.
+        let first = (selected_line + 1).saturating_sub(MAX_VISIBLE);
+        let mut lines = vec![PanelLine::new(text::TITLE, PanelTone::Muted)];
+        lines.extend(list.into_iter().skip(first).take(MAX_VISIBLE));
         lines.push(self.footer(rows.get(self.selected).copied()));
         lines
+    }
+
+    fn setting_line(&self, row: Row, selected: bool, config: &Config) -> PanelLine {
+        let value = match (&self.editing, selected) {
+            (Some(input), true) => typed_value(row, input),
+            _ => self.value(row, config),
+        };
+        let label = row.label();
+        let text = format!("{INDENT}{label:<LABEL_WIDTH$}{value}");
+        PanelLine { text, selected, tone: PanelTone::Normal }
     }
 
     fn value(&self, row: Row, config: &Config) -> String {

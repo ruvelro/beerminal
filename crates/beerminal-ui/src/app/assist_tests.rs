@@ -71,7 +71,7 @@ impl Fixture {
         let block = self.block(command, 1, ShellScope::Local);
         self.assistant.command_finished(&block, Some(output.to_owned()));
         assert_eq!(self.assistant.start(&LocalFileSystem, false), AssistAction::None);
-        match self.press(NamedKey::Enter) {
+        match self.press_with_command(NamedKey::Enter) {
             AssistAction::Ask { request, generation, consented: true } => (request, generation),
             other => panic!("expected the question to be asked, got {other:?}"),
         }
@@ -79,7 +79,13 @@ impl Fixture {
 
     fn press(&mut self, key: NamedKey) -> AssistAction {
         let press = KeyPress { key: Key::Named(key), modifiers: Modifiers::NONE, text: None };
-        self.assistant.key(&press, &LocalFileSystem)
+        self.assistant.key(&press)
+    }
+
+    fn press_with_command(&mut self, key: NamedKey) -> AssistAction {
+        let modifiers = Modifiers { command: true, ..Modifiers::NONE };
+        let press = KeyPress { key: Key::Named(key), modifiers, text: None };
+        self.assistant.key(&press)
     }
 
     fn answer(
@@ -138,7 +144,11 @@ fn a_failure_is_offered_previewed_and_explained() {
     assert!(preview.contains("Se enviará a Prueba (modelo)"), "{preview}");
     assert!(preview.contains("python main.py") && preview.contains("SyntaxError"), "{preview}");
 
-    let AssistAction::Ask { request, generation, consented } = fixture.press(NamedKey::Enter)
+    // A plain Enter, perhaps typed ahead, sends nothing anywhere.
+    assert_eq!(fixture.press(NamedKey::Enter), AssistAction::None);
+    assert_eq!(fixture.panel(), preview);
+    let AssistAction::Ask { request, generation, consented } =
+        fixture.press_with_command(NamedKey::Enter)
     else {
         panic!("the question should be asked");
     };
@@ -211,7 +221,12 @@ fn a_file_change_is_shown_applied_and_can_be_undone() {
     assert!(shown.contains("- print('hola'") && shown.contains("+ print('hola')"), "{shown}");
     assert_eq!(fixture.file(), "print('hola'\n", "nothing is written before accepting");
 
-    let applied = fixture.press(NamedKey::Enter);
+    // A plain Enter, perhaps typed before the answer appeared, changes nothing.
+    assert_eq!(fixture.press(NamedKey::Enter), AssistAction::None);
+    assert_eq!(fixture.file(), "print('hola'\n");
+    assert!(fixture.panel().contains("⌘Intro"), "the answer stays on screen");
+
+    let applied = fixture.press_with_command(NamedKey::Enter);
     assert!(
         matches!(&applied, AssistAction::Notify(text) if text.contains("main.py")),
         "{applied:?}"
@@ -241,7 +256,7 @@ fn a_file_edited_meanwhile_is_not_overwritten() {
     let (_request, generation) = fixture.ask("python main.py", "SyntaxError");
     fixture.answer(generation, "patch", "", "main.py", "print('hola'\n", "print('hola')\n");
     fs::write(fixture.root.join("proyecto/main.py"), "# ya lo arreglé\nprint('hola')\n").unwrap();
-    let outcome = fixture.press(NamedKey::Enter);
+    let outcome = fixture.press_with_command(NamedKey::Enter);
     assert!(
         matches!(&outcome, AssistAction::Notify(text) if text.contains("No se pudo")),
         "{outcome:?}"
@@ -306,4 +321,66 @@ fn provider_errors_become_a_notice() {
         matches!(&action, AssistAction::Notify(text) if text.contains("no hay clave")),
         "{action:?}"
     );
+}
+
+#[test]
+fn everything_that_would_be_sent_can_be_read_by_scrolling() {
+    let mut fixture = Fixture::new("scroll");
+    let output: String = (1..=60).map(|line| format!("salida {line}\n")).collect();
+    let block = fixture.block("make", 2, ShellScope::Local);
+    fixture.assistant.command_finished(&block, Some(output));
+    assert_eq!(fixture.assistant.start(&LocalFileSystem, false), AssistAction::None);
+
+    let top = fixture.panel();
+    assert!(top.contains("<command>") && !top.contains("salida 60"), "{top}");
+    assert!(top.contains("líneas 1–12 de"), "{top}");
+
+    let mut seen = top;
+    for _ in 0..20 {
+        assert_eq!(fixture.press(NamedKey::PageDown), AssistAction::None);
+        seen.push_str(&fixture.panel());
+    }
+    for line in 1..=60 {
+        assert!(seen.contains(&format!("salida {line}\n")), "line {line} was never shown");
+    }
+    assert!(fixture.panel().contains("</output>"), "{}", fixture.panel());
+
+    // Scrolling past the end does not have to be undone line by line.
+    let bottom = fixture.panel();
+    assert_eq!(fixture.press(NamedKey::Up), AssistAction::None);
+    assert_ne!(fixture.panel(), bottom);
+    assert!(matches!(
+        fixture.press_with_command(NamedKey::Enter),
+        AssistAction::Ask { consented: true, .. }
+    ));
+}
+
+#[test]
+fn the_panel_leaves_the_window_shortcuts_alone() {
+    let mut fixture = Fixture::new("shortcuts");
+    let (_request, generation) = fixture.ask("make", "error");
+    let command_t = KeyPress {
+        key: Key::Char('t'),
+        modifiers: Modifiers { command: true, ..Modifiers::NONE },
+        text: None,
+    };
+    assert_eq!(fixture.assistant.key(&command_t), AssistAction::Ignored);
+    let letter = KeyPress { key: Key::Char('l'), modifiers: Modifiers::NONE, text: None };
+    assert_eq!(fixture.assistant.key(&letter), AssistAction::None);
+
+    fixture.answer(generation, "command", "make clean", "", "", "");
+    assert_eq!(fixture.assistant.key(&command_t), AssistAction::Ignored);
+    assert_eq!(fixture.press(NamedKey::Enter), AssistAction::UseCommand("make clean".to_owned()));
+}
+
+#[test]
+fn help_is_wanted_only_for_failures_worth_explaining() {
+    let fixture = Fixture::new("wanted");
+    let wanted = |command, code| {
+        fixture.assistant.would_offer(&fixture.block(command, code, ShellScope::Local))
+    };
+    assert!(wanted("make", 2));
+    assert!(!wanted("make", 0));
+    assert!(!wanted("grep x notas.txt", 1), "no match is not an error");
+    assert!(!wanted("sleep 100", 130), "an interruption is not an error");
 }

@@ -8,7 +8,7 @@ use beerminal_core::keys::KeyPress;
 use beerminal_core::ports::{AiError, AiProvider, AiRequest};
 
 use super::assist::AssistAction;
-use super::messages::AI_NOT_CONFIGURED;
+use super::messages::{AI_NOT_CONFIGURED, COMMAND_COPIED, COMMAND_NOT_PLACED};
 use super::notice::Notice;
 use super::running::Running;
 use super::AppEvent;
@@ -17,9 +17,12 @@ use crate::error::UiError;
 impl Running {
     /// A command finished: let the assistant decide whether to offer help.
     pub(super) fn command_finished(&mut self, block: &Block) -> Result<(), UiError> {
-        let output = self.tab.session.block_output(block.id);
+        // Collecting the output walks the scrollback: only for a failure
+        // that will be offered, not for every command of every tab.
+        let offered = self.tab.assistant.would_offer(block);
+        let output = offered.then(|| self.tab.session.block_output(block.id)).flatten();
         self.tab.assistant.command_finished(block, output);
-        if self.settings.config.ai_automatic && block.exit_code.is_some_and(|code| code != 0) {
+        if offered && self.settings.config.ai_automatic {
             return self.diagnose_if_offered();
         }
         Ok(())
@@ -37,7 +40,7 @@ impl Running {
 
     /// Lets the assistant handle a key. Returns whether it consumed it.
     pub(super) fn assistant_key(&mut self, press: &KeyPress) -> Result<bool, UiError> {
-        let action = self.tab.assistant.key(press, self.tab.prompt.local_files());
+        let action = self.tab.assistant.key(press);
         self.perform(action)
     }
 
@@ -80,7 +83,7 @@ impl Running {
             AssistAction::UseCommand(command) => {
                 // Never run it: it goes on the line for the user to review.
                 if !self.paste_into_editor(&command) {
-                    self.send_paste(&command)?;
+                    self.hand_over_command(&command)?;
                 }
             }
             AssistAction::Ask { request, generation, consented } => {
@@ -94,6 +97,22 @@ impl Running {
         }
         self.request_redraw();
         Ok(true)
+    }
+
+    /// Gives a proposed command to the program at the prompt when the
+    /// editor is not in charge. Without bracketed paste a line break would
+    /// be read as Enter and run the lines before it, so a command of several
+    /// lines goes to the clipboard instead, for the user to paste.
+    fn hand_over_command(&mut self, command: &str) -> Result<(), UiError> {
+        if self.tab.snapshot.modes.bracketed_paste || !command.contains('\n') {
+            return self.send_paste(command);
+        }
+        let notice = match self.clipboard.write_text(command) {
+            Ok(()) => COMMAND_COPIED,
+            Err(_) => COMMAND_NOT_PLACED,
+        };
+        self.tab.notice = Some(Notice::info(notice.to_owned()));
+        Ok(())
     }
 
     /// Asks the model on another thread, so the window stays responsive.

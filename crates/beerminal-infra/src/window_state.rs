@@ -1,8 +1,7 @@
 //! The open tabs, kept in a small text file between launches.
 
+use crate::atomic_write::{write_atomically, Access};
 use std::fs;
-use std::io::Write;
-use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 
 use beerminal_core::ports::WindowStateStore;
@@ -28,16 +27,7 @@ impl FileWindowState {
         if let Some(parent) = self.path.parent() {
             fs::create_dir_all(parent)?;
         }
-        // Written aside and renamed, so a crash never leaves half a file.
-        let scratch = self.path.with_extension("tmp");
-        let mut file = fs::OpenOptions::new()
-            .write(true)
-            .create(true)
-            .truncate(true)
-            .mode(0o600)
-            .open(&scratch)?;
-        file.write_all(content.as_bytes())?;
-        fs::rename(&scratch, &self.path)
+        write_atomically(&self.path, content.as_bytes(), Access::Private)
     }
 }
 

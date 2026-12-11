@@ -1,0 +1,17 @@
+#!/bin/sh
+# Regenerates assets/Beerminal.icns from script/icon.swift. Only needed when
+# the drawing changes: the result is kept in the repository.
+set -eu
+
+cd "$(dirname "$0")/.."
+
+iconset="$(mktemp -d)/Beerminal.iconset"
+mkdir -p "$iconset"
+for size in 16 32 128 256 512; do
+    swift script/icon.swift "$size" "$iconset/icon_${size}x${size}.png"
+    swift script/icon.swift "$((size * 2))" "$iconset/icon_${size}x${size}@2x.png"
+done
+mkdir -p assets
+iconutil --convert icns --output assets/Beerminal.icns "$iconset"
+rm -rf "$(dirname "$iconset")"
+echo "Built assets/Beerminal.icns"

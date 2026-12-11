@@ -86,6 +86,7 @@ impl Running {
         self.renderer.reconfigure(
             &config.font_family,
             size * self.scale,
+            config.line_height,
             config.padding * self.scale,
         )?;
         self.fit_grid()

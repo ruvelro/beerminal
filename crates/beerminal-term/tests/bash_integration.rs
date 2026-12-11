@@ -53,10 +53,16 @@ impl Sandbox {
             program: BASH.to_owned(),
             args: vec!["-l".to_owned()],
             working_directory: Some(home.clone()),
-            env: vec![("HOME".to_owned(), home.to_string_lossy().into_owned())],
+            env: vec![
+                ("HOME".to_owned(), home.to_string_lossy().into_owned()),
+                // The locale most people have, and the one in which bash 3.2
+                // is slowest with long strings: start-up must stay quick in it.
+                ("LC_ALL".to_owned(), "en_US.UTF-8".to_owned()),
+            ],
         };
         let options = SessionOptions {
             scrollback_lines: 500,
+            block_spacing: beerminal_term::BlockSpacing::NONE,
             palette: Palette::default_dark(),
             integration: Some(IntegrationPaths {
                 directory: home.join("integration"),

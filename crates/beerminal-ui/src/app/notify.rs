@@ -4,6 +4,7 @@
 use std::time::{Duration, Instant};
 
 use beerminal_core::block::Block;
+use beerminal_core::redaction::redact;
 
 use super::messages::{command_failed_title, duration_text, COMMAND_DONE_TITLE};
 use super::running::Running;
@@ -48,7 +49,8 @@ fn long_command_notice(block: &Block, threshold_seconds: u32) -> Option<(String,
         Some(code) if code != 0 => command_failed_title(code),
         _ => COMMAND_DONE_TITLE.to_owned(),
     };
-    let command: String = block.command.chars().take(MAX_COMMAND_CHARS).collect();
+    // The notification outlives the window and shows on a locked screen.
+    let command: String = redact(&block.command).chars().take(MAX_COMMAND_CHARS).collect();
     Some((title, format!("{command} · {}", duration_text(duration))))
 }
 

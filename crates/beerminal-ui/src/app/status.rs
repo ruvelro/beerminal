@@ -12,7 +12,7 @@ use beerminal_core::screen::{Rgb, StatusBar, StatusSegment, StatusSide};
 use beerminal_core::shell::{ShellContext, ShellScope};
 use beerminal_core::theme::Palette;
 
-use super::assist::AssistPhase;
+use super::assist_view::AssistPhase;
 use super::notice::Notice;
 use super::running::Running;
 use super::settings_text::save_failed;
@@ -276,7 +276,8 @@ impl Running {
     /// running), redraws when the count changes. Returns when to wake up
     /// next; `None` otherwise, so that an idle window keeps no timer.
     pub(crate) fn status_tick(&mut self, now: Instant) -> Option<Instant> {
-        if !self.footer_visible() {
+        // A count nobody can see is not kept up: it is drawn when the window shows.
+        if !self.footer_visible() || self.occluded {
             return None;
         }
         let state = self.bar_state(now);

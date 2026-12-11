@@ -14,7 +14,12 @@ const CELL: CellPixels = CellPixels { width: 8.0, height: 16.0 };
 const TIMEOUT: Duration = Duration::from_secs(5);
 
 fn options() -> SessionOptions {
-    SessionOptions { scrollback_lines: 100, palette: Palette::default_dark(), integration: None }
+    SessionOptions {
+        scrollback_lines: 100,
+        block_spacing: beerminal_term::BlockSpacing::NONE,
+        palette: Palette::default_dark(),
+        integration: None,
+    }
 }
 
 fn sh(script: &str) -> ShellCommand {

@@ -11,4 +11,6 @@ workspace = true
 
 [dependencies]
 thiserror.workspace = true
+# Already in the tree through the text renderer.
+unicode-segmentation = "1"
 unicode-width = "0.2"

@@ -17,6 +17,7 @@ mod scroll;
 mod session;
 mod shell;
 
+pub use emulator::BlockSpacing;
 pub use integration::{integration_files, IntegrationPaths};
 pub use session::{PtySession, SessionOptions};
 pub use shell::ShellCommand;

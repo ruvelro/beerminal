@@ -17,7 +17,7 @@ use beerminal_core::shell::SessionNonce;
 use beerminal_core::theme::Palette;
 
 use crate::dimensions::window_size;
-use crate::emulator::Emulator;
+use crate::emulator::{BlockSpacing, Emulator};
 use crate::integration::{random_nonce, IntegrationPaths, ShellKind};
 use crate::io::{make_blocking, run_reader, run_writer};
 use crate::listener::SessionListener;
@@ -27,6 +27,8 @@ use crate::shell::ShellCommand;
 #[derive(Debug, Clone)]
 pub struct SessionOptions {
     pub scrollback_lines: usize,
+    /// Empty rows left around the output of each command.
+    pub block_spacing: BlockSpacing,
     /// Colors reported to programs that query them.
     pub palette: Palette,
     /// Where the shell integration is installed; `None` disables it.
@@ -62,7 +64,13 @@ impl PtySession {
 
         let (input, input_queue) = channel();
         let listener = SessionListener::new(Arc::clone(&sink), options.palette, input.clone());
-        let emulator = Emulator::new(size, options.scrollback_lines, nonce, listener.clone());
+        let emulator = Emulator::new(
+            size,
+            options.scrollback_lines,
+            options.block_spacing,
+            nonce,
+            listener.clone(),
+        );
         let emulator = Arc::new(FairMutex::new(emulator));
 
         let pty = tty::new(&command.into_pty_options(), window_size(size, cell), 0)

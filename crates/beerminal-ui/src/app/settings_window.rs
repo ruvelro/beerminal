@@ -1,6 +1,6 @@
 //! The settings panel in the window: opening it and carrying out its changes.
 
-use beerminal_core::config::ConfigValue;
+use beerminal_core::config::{AiProviderKind, ConfigValue};
 use beerminal_core::keys::KeyPress;
 use beerminal_core::ports::AiError;
 
@@ -11,6 +11,16 @@ use super::settings_text as text;
 use super::AppEvent;
 use crate::error::UiError;
 
+/// What is stored for signing in to a provider, as last looked up.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Credentials {
+    provider: AiProviderKind,
+    /// Whether the Keychain has an API key for it.
+    key_stored: bool,
+    /// What the account row says; `None` if the provider has no sign-in.
+    account: Option<String>,
+}
+
 impl Running {
     /// Opens the settings panel, or closes it if it is open.
     pub(super) fn toggle_settings(&mut self) {
@@ -18,17 +28,17 @@ impl Running {
             Some(_) => None,
             None => {
                 self.palette = None;
-                let account = self.ai_accounts.status(self.settings.config.ai_provider);
-                Some(SettingsPanel::new(self.key_stored(), account))
+                // Shown at once with what was last known; the rows are
+                // brought up to date when the lookup answers.
+                let provider = self.settings.config.ai_provider;
+                let known = self.credentials.clone().filter(|known| known.provider == provider);
+                let (key_stored, account) =
+                    known.map_or((false, None), |known| (known.key_stored, known.account));
+                self.refresh_account_rows();
+                Some(SettingsPanel::new(key_stored, account))
             }
         };
         self.request_redraw();
-    }
-
-    /// Whether the Keychain has a key for the configured provider.
-    fn key_stored(&self) -> bool {
-        let account = self.settings.config.ai_provider.key_account();
-        account.is_some_and(|account| self.secrets.secret(account).is_some())
     }
 
     /// Lets the settings panel handle a key. Returns `false` when it is not
@@ -126,14 +136,37 @@ impl Running {
         self.request_redraw();
     }
 
-    /// Brings the key and account rows up to date with the stored credentials.
+    /// Brings the key and account rows up to date with the stored
+    /// credentials. Asking the Keychain runs a helper program and macOS may
+    /// stop to ask for permission, so it is done on another thread and the
+    /// answer arrives as an event.
     fn refresh_account_rows(&mut self) {
-        let key_stored = self.key_stored();
-        let account = self.ai_accounts.status(self.settings.config.ai_provider);
-        if let Some(panel) = &mut self.settings_panel {
-            panel.key_stored = key_stored;
-            panel.account = account;
+        let provider = self.settings.config.ai_provider;
+        let secrets = std::sync::Arc::clone(&self.secrets);
+        let accounts = std::sync::Arc::clone(&self.ai_accounts);
+        let proxy = self.proxy.clone();
+        // If the thread cannot start, the rows keep what they said.
+        let _ = std::thread::Builder::new().name("credentials".to_owned()).spawn(move || {
+            let key_stored =
+                provider.key_account().is_some_and(|account| secrets.secret(account).is_some());
+            let account = accounts.status(provider);
+            let found = Credentials { provider, key_stored, account };
+            let _ = proxy.send_event(AppEvent::Credentials(found));
+        });
+    }
+
+    /// The lookup of credentials answered. An answer about a provider that
+    /// is no longer the configured one is of no use.
+    pub(super) fn credentials_checked(&mut self, found: Credentials) {
+        if found.provider != self.settings.config.ai_provider {
+            return;
         }
+        if let Some(panel) = &mut self.settings_panel {
+            panel.key_stored = found.key_stored;
+            panel.account.clone_from(&found.account);
+            self.request_redraw();
+        }
+        self.credentials = Some(found);
     }
 
     /// Signs in to (or out of) the configured provider's account on a

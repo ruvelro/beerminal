@@ -143,6 +143,7 @@ impl Running {
     /// The visible tab or the set of tabs changed: adjust the window to it.
     fn tab_shown(&mut self) -> Result<(), UiError> {
         self.tab.attention = false;
+        self.tab.content_seen();
         self.mouse = MouseState::default();
         self.renderer.invalidate();
         self.show_title();
@@ -164,8 +165,12 @@ impl Running {
         let active = self.tab.id == id;
         match event {
             SessionEvent::Exited => return self.close_tab(id),
-            SessionEvent::ContentChanged if active => self.request_redraw(),
-            // Tabs that are not visible are drawn when they are shown.
+            SessionEvent::ContentChanged if active => {
+                self.tab.content_seen();
+                self.request_redraw();
+            }
+            // Tabs that are not visible are drawn when they are shown; until
+            // then they have nothing more to announce.
             SessionEvent::ContentChanged => {}
             SessionEvent::TitleChanged(title) => {
                 if let Some(tab) = self.all_tabs().find(|tab| tab.id == id) {

@@ -10,6 +10,7 @@ pub mod completion;
 pub mod config;
 pub mod correction;
 pub mod diagnosis;
+pub mod followup;
 pub mod highlight;
 pub mod history;
 pub mod input;

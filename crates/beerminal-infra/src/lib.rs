@@ -2,6 +2,9 @@
 
 #![forbid(unsafe_code)]
 
+mod atomic_write;
+mod background_history;
+mod bounded_files;
 mod clipboard;
 mod config_edit;
 mod config_file;
@@ -21,6 +24,8 @@ mod theme_file;
 mod theme_import;
 mod window_state;
 
+pub use background_history::BackgroundHistory;
+pub use bounded_files::BoundedFileSystem;
 pub use clipboard::SystemClipboard;
 pub use files::LocalFileSystem;
 pub use keychain::KeychainSecrets;

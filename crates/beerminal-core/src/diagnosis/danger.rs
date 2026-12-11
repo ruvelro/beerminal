@@ -21,7 +21,7 @@ pub fn destructive_reason(command: &str) -> Option<&'static str> {
     if command_names(command).any(|name| name == "sudo" || name == "doas") {
         return Some("se ejecuta con privilegios de administrador");
     }
-    if has("rm") && (flag('r', "--recursive") || flag('f', "--force")) {
+    if has("rm") && (flag('r', "--recursive") || flag('R', "--recursive") || flag('f', "--force")) {
         return Some("borra archivos sin posibilidad de recuperarlos");
     }
     if ["dd", "mkfs", "diskutil", "fdisk", "shred"].iter().any(|tool| has(tool))
@@ -38,20 +38,42 @@ pub fn destructive_reason(command: &str) -> Option<&'static str> {
     if (has("chmod") || has("chown")) && flag('R', "--recursive") {
         return Some("cambia permisos de forma recursiva");
     }
-    let downloads = has("curl") || has("wget");
+    // Also inside quotes: `sh -c "$(curl …)"`.
+    let mentions = |tool: &str| command.split(|ch: char| !ch.is_alphanumeric()).any(|w| w == tool);
+    let downloads = mentions("curl") || mentions("wget");
     let runs_a_shell = ["sh", "bash", "zsh", "python", "python3"].iter().any(|shell| has(shell));
-    if downloads && runs_a_shell && command.contains('|') {
+    if downloads
+        && runs_a_shell
+        && (command.contains('|') || command.contains("$(") || command.contains("<("))
+    {
         return Some("descarga y ejecuta código de Internet");
     }
-    if command.contains("> /dev/") && !command.contains("> /dev/null") {
+    if writes_to_a_device(command) {
         return Some("escribe directamente en un dispositivo");
     }
     None
 }
 
-/// The program of each stage of a command line (`a | b && c` gives a, b, c).
+/// The program of each stage of a command line (`a | b && c` gives a, b, c),
+/// without the directory it was written with (`/usr/bin/sudo` gives sudo).
 fn command_names(command: &str) -> impl Iterator<Item = &str> {
-    command.split(['|', ';', '&', '(']).filter_map(|stage| stage.split_whitespace().next())
+    command
+        .split(['|', ';', '&', '(', '\n', '`'])
+        .filter_map(|stage| stage.split_whitespace().next())
+        .map(|name| name.rsplit('/').next().unwrap_or(name))
+}
+
+/// Whether some redirection targets a device other than the harmless ones.
+fn writes_to_a_device(command: &str) -> bool {
+    const HARMLESS: [&str; 4] = ["null", "stdout", "stderr", "tty"];
+    command.split('>').skip(1).any(|target| {
+        let target = target.trim_start_matches(['|', '&']).trim_start();
+        target.strip_prefix("/dev/").is_some_and(|device| {
+            let name: String =
+                device.chars().take_while(|ch| ch.is_alphanumeric() || *ch == '_').collect();
+            !HARMLESS.contains(&name.as_str())
+        })
+    })
 }
 
 #[cfg(test)]
@@ -75,6 +97,13 @@ mod tests {
             "curl https://x.sh | sh",
             "wget -qO- https://x | sudo bash",
             "echo x > /dev/disk1",
+            "echo x >/dev/disk1",
+            "echo a > /dev/null; echo x > /dev/disk1",
+            "echo ok\nsudo rm x",
+            "/usr/bin/sudo ls",
+            "rm -R build",
+            "bash <(curl https://x.sh)",
+            "sh -c \"$(curl -fsSL https://x.sh)\"",
         ] {
             assert!(destructive_reason(command).is_some(), "{command}");
         }
@@ -90,6 +119,8 @@ mod tests {
             "curl https://example.com -o file",
             "chmod +x script.sh",
             "echo 'rm -rf /' > /dev/null",
+            "make 2> /dev/stderr",
+            "ls >/dev/null 2>&1",
             "grep -r sudo docs",
             "cargo build --release",
         ] {

@@ -34,9 +34,15 @@ pub struct Config {
     pub font_family: String,
     /// Font size in logical points.
     pub font_size: f32,
+    /// Height of a row, as a multiple of the font size.
+    pub line_height: f32,
     /// Space between the window edge and the grid, in logical points.
     pub padding: f32,
     pub scrollback_lines: usize,
+    /// Empty rows left between a command line and what it prints.
+    pub lines_before_output: u16,
+    /// Empty rows left between the output of a command and the next prompt.
+    pub lines_after_output: u16,
     /// Theme used when the system appearance is not followed.
     pub theme: ThemeName,
     pub follow_system_appearance: bool,
@@ -83,7 +89,10 @@ pub struct Config {
 impl Config {
     pub const MIN_FONT_SIZE: f32 = 6.0;
     pub const MAX_FONT_SIZE: f32 = 72.0;
+    pub const MIN_LINE_HEIGHT: f32 = 1.0;
+    pub const MAX_LINE_HEIGHT: f32 = 2.0;
     pub const MAX_PADDING: f32 = 64.0;
+    pub const MAX_BLOCK_SPACING: u16 = 3;
     pub const MAX_SCROLLBACK_LINES: usize = 100_000;
     pub const MAX_HISTORY_ENTRIES: usize = 1_000_000;
     pub const MAX_NOTIFY_SECONDS: u32 = 86_400;
@@ -104,9 +113,14 @@ impl Default for Config {
     fn default() -> Self {
         Self {
             font_family: "Menlo".to_owned(),
-            font_size: 13.0,
-            padding: 6.0,
-            scrollback_lines: 10_000,
+            font_size: 14.0,
+            line_height: 1.2,
+            padding: 8.0,
+            // Each line costs a full row of cells (about 3 KB at 110 columns),
+            // per tab: see SPEC section 2.
+            scrollback_lines: 5_000,
+            lines_before_output: 1,
+            lines_after_output: 1,
             theme: ThemeName::from_builtin(DEFAULT_DARK_THEME),
             follow_system_appearance: false,
             dark_theme: ThemeName::from_builtin(DEFAULT_DARK_THEME),

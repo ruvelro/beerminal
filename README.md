@@ -33,7 +33,8 @@ script/bundle
 open target/Beerminal.app
 ```
 
-`script/check` pasa el formato, los lints, las pruebas y las auditorías de dependencias.
+`script/check` pasa el formato, los lints, las pruebas y las auditorías de dependencias. En GitHub
+se ejecuta en macOS con cada pull request y cada cambio en `main`.
 
 ## Documentación
 

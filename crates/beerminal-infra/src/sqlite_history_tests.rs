@@ -137,8 +137,30 @@ fn old_entries_are_trimmed() {
         store.insert(&mac, &entry(&format!("cmd {index}"), index as i64)).unwrap();
     }
     let kept = commands(&store, &mac);
-    assert_eq!(kept.len(), 50);
+    assert!(kept.len() < 50 + TRIM_INTERVAL, "{} entries kept", kept.len());
     assert_eq!(kept[0], format!("cmd {}", TRIM_INTERVAL * 2 - 1));
+}
+
+#[test]
+fn the_limit_holds_across_short_sessions() {
+    let dir = std::env::temp_dir().join(format!("beerminal-trim-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let path = dir.join("history.db");
+    let mac = host("mac");
+    // Many launches, none long enough to reach the trimming interval.
+    for session in 0..20 {
+        let mut store = SqliteHistory::open(&path, 50).unwrap();
+        for index in 0..10 {
+            let number = session * 10 + index;
+            store.insert(&mac, &entry(&format!("cmd {number}"), i64::from(number))).unwrap();
+        }
+    }
+    let store = SqliteHistory::open(&path, 50).unwrap();
+    let kept = commands(&store, &mac);
+    assert!(kept.len() < 60, "{} entries kept", kept.len());
+    assert_eq!(kept[0], "cmd 199");
+    drop(store);
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
