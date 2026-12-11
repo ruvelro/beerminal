@@ -149,7 +149,12 @@ fn push_block_mark(span: &BlockSpan, palette: &Palette, layout: &Layout, out: &m
         BlockStatus::Failed => palette.ansi[1],
         BlockStatus::Running | BlockStatus::Succeeded => palette.ansi[8],
     };
-    let x = -((layout.padding + width) / 2.0).round();
+    // In the left margin; for a terminal further right, on the line that
+    // separates it from its neighbour.
+    let x = match span.col {
+        0 => -((layout.padding + width) / 2.0).round(),
+        col => ((f32::from(col) - 0.5) * layout.cell.width - width / 2.0).round(),
+    };
     for row in span.first_row..=span.last_row {
         let y = layout.row_top(f32::from(row));
         out.push(Rect { x, y, width, height: layout.cell.height, color });
@@ -224,8 +229,8 @@ mod tests {
         let palette = Palette::default_dark();
         let mut snapshot = ScreenSnapshot::new(GridSize::new(4, 4));
         snapshot.block_spans = vec![
-            BlockSpan { first_row: 0, last_row: 1, status: BlockStatus::Succeeded },
-            BlockSpan { first_row: 2, last_row: 2, status: BlockStatus::Failed },
+            BlockSpan { first_row: 0, last_row: 1, col: 0, status: BlockStatus::Succeeded },
+            BlockSpan { first_row: 2, last_row: 2, col: 0, status: BlockStatus::Failed },
         ];
         let mut rects = Vec::new();
         collect_rects(&snapshot, &palette, &layout, &mut rects);

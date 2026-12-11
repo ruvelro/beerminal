@@ -8,6 +8,9 @@ use super::line::StreamLine;
 pub struct BlockSpan {
     pub first_row: u16,
     pub last_row: u16,
+    /// The first column of the terminal the block is in: 0 unless the
+    /// screen shows several side by side.
+    pub col: u16,
     pub status: BlockStatus,
 }
 
@@ -29,6 +32,7 @@ pub fn visible_spans<'a>(
             (first <= last).then(|| BlockSpan {
                 first_row: row_of(first, top),
                 last_row: row_of(last, top),
+                col: 0,
                 status: block.status(),
             })
         })

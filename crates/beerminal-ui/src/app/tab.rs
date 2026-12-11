@@ -5,12 +5,16 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use beerminal_core::history::HistoryService;
+use beerminal_core::links::underline_link_at;
 use beerminal_core::ports::{
     AiProvider, EventSink, FileSystem, PatchWriter, SessionEvent, Settings, TerminalSession,
 };
-use beerminal_core::screen::{CellPixels, GridSize, ScreenSnapshot};
+use beerminal_core::screen::{
+    overlay_notice, overlay_panel, CellPixels, GridPoint, GridSize, PanelLine, ScreenSnapshot,
+    SplitDirection,
+};
 use beerminal_core::shell::{ShellContext, ShellScope};
-use beerminal_core::theme::Palette;
+use beerminal_core::theme::{paint_block_cursor, Palette};
 use winit::event_loop::EventLoopProxy;
 
 use super::assist::Assistant;
@@ -27,8 +31,27 @@ use crate::services::{HistoryFactory, SessionFactory, SessionRequest};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct TabId(u64);
 
+/// The terminals that share a place in the tab bar: one, or several panes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) struct TabGroup(u64);
+
+#[cfg(test)]
+impl TabGroup {
+    pub(super) fn for_tests(number: u64) -> Self {
+        Self(number)
+    }
+}
+
 pub(crate) struct Tab {
     pub(super) id: TabId,
+    /// The tab of the bar this terminal is a pane of.
+    pub(super) group: TabGroup,
+    /// How the panes of its tab share the window.
+    pub(super) direction: SplitDirection,
+    /// The size its session was last told.
+    pub(super) grid: GridSize,
+    /// When it last got the keyboard, as a count that only grows.
+    pub(super) focused_at: u64,
     pub(super) session: Box<dyn TerminalSession>,
     pub(super) snapshot: ScreenSnapshot,
     pub(super) prompt: PromptController,
@@ -65,6 +88,40 @@ impl Tab {
     /// be announced again. To be called before the screen is read.
     pub(super) fn content_seen(&self) {
         self.content_announced.store(false, Ordering::Release);
+    }
+
+    /// Reads the screen of the session and draws over it what the window
+    /// adds: the line being edited, `panels` at the bottom, the link under
+    /// the pointer, the cursor of the pane with the keyboard and the notice.
+    pub(super) fn refresh(
+        &mut self,
+        focused: bool,
+        panels: &[Vec<PanelLine>],
+        link: Option<GridPoint>,
+        palette: &Palette,
+    ) -> Result<(), UiError> {
+        self.session.snapshot(&mut self.snapshot);
+        self.prompt.overlay(&mut self.snapshot);
+        // Drawing may have looked at files of a remote machine; ask for them.
+        self.prompt.send_queries(self.session.as_ref())?;
+        if let Some(lines) = self.assistant.lines(usize::from(self.snapshot.size().cols)) {
+            overlay_panel(&mut self.snapshot, &lines);
+        }
+        for lines in panels {
+            overlay_panel(&mut self.snapshot, lines);
+        }
+        if let Some(point) = link {
+            underline_link_at(&mut self.snapshot, point);
+        }
+        if focused {
+            paint_block_cursor(&mut self.snapshot, palette);
+        }
+        match (&self.find, &self.notice) {
+            (Some(find), _) => overlay_notice(&mut self.snapshot, &find.text()),
+            (None, Some(notice)) => overlay_notice(&mut self.snapshot, notice.text()),
+            (None, None) => {}
+        }
+        Ok(())
     }
 
     /// Remembers where the local shell is, to open new tabs there.
@@ -137,6 +194,10 @@ impl TabFactory {
         let history = HistoryService::new((self.history_factory)(config), config.redact_history);
         Ok(Tab {
             id,
+            group: TabGroup(id.0),
+            direction: SplitDirection::default(),
+            grid: request.grid,
+            focused_at: 0,
             session,
             snapshot: ScreenSnapshot::new(request.grid),
             prompt: PromptController::new(history, Arc::clone(&self.files), self.home.clone()),
