@@ -259,8 +259,37 @@ impl RemoteHostStore for SqliteHistory {
     }
 }
 
+/// The version of the database this program writes, kept in SQLite's
+/// `user_version`.
+///
+/// 1. Remote shells are known by the destination the user typed, not by the
+///    name they give themselves.
+const VERSION: i64 = 1;
+
 /// Brings a database created by an earlier version up to date.
 fn migrate(connection: &Connection) -> Result<(), HistoryError> {
+    let version: i64 =
+        connection.query_row("PRAGMA user_version", [], |row| row.get(0)).map_err(error)?;
+    if version >= VERSION {
+        return Ok(());
+    }
+    add_remote_column(connection)?;
+    // What remote shells stored under the names they claimed cannot be told
+    // apart from what an impostor could have stored: it is dropped, and each
+    // server's own history is imported again the next time it is entered.
+    connection
+        .execute_batch(&format!(
+            "BEGIN;
+             DELETE FROM history WHERE remote = 1;
+             DELETE FROM imported_remote_hosts;
+             PRAGMA user_version = {VERSION};
+             COMMIT;"
+        ))
+        .map_err(error)
+}
+
+/// Databases older than remote shells have no column to tell them apart.
+fn add_remote_column(connection: &Connection) -> Result<(), HistoryError> {
     let has_remote: bool = connection
         .query_row(
             "SELECT EXISTS (SELECT 1 FROM pragma_table_info('history') WHERE name = 'remote')",

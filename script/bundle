@@ -12,6 +12,18 @@ fi
 version="$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)"
 app="target/Beerminal.app"
 
+# Without an identity the signature is ad hoc: enough to run on this Mac,
+# but other Macs will warn that the developer cannot be checked.
+# BEERMINAL_SIGN_IDENTITY="Developer ID Application: …" signs for distribution,
+# and tells the program that its Keychain items can belong to its signature.
+identity="${BEERMINAL_SIGN_IDENTITY:-}"
+if [ -n "$identity" ]; then
+    BEERMINAL_SIGNED=1
+    export BEERMINAL_SIGNED
+else
+    unset BEERMINAL_SIGNED
+fi
+
 # BEERMINAL_UNIVERSAL=1 builds for Apple Silicon and Intel in one program.
 if [ "${BEERMINAL_UNIVERSAL:-}" = 1 ]; then
     for target in aarch64-apple-darwin x86_64-apple-darwin; do
@@ -56,10 +68,6 @@ cat > "$app/Contents/Info.plist" <<PLIST
 </plist>
 PLIST
 
-# Without an identity the signature is ad hoc: enough to run on this Mac,
-# but other Macs will warn that the developer cannot be checked.
-# BEERMINAL_SIGN_IDENTITY="Developer ID Application: …" signs for distribution.
-identity="${BEERMINAL_SIGN_IDENTITY:-}"
 if [ -n "$identity" ]; then
     # Hardened runtime and a timestamp: both are required for notarization.
     codesign --force --options runtime --timestamp --sign "$identity" "$app"

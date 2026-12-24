@@ -66,7 +66,12 @@ fn main() -> ExitCode {
         Ok(Box::new(session) as Box<dyn TerminalSession>)
     });
 
-    let secrets = Arc::new(KeychainSecrets);
+    // Set by script/bundle when it signs with a lasting identity: only then
+    // can Keychain items belong to the application's signature.
+    let secrets = Arc::new(match option_env!("BEERMINAL_SIGNED") {
+        Some(_) => KeychainSecrets::owned_by_the_application(),
+        None => KeychainSecrets::through_the_tool(),
+    });
     let chatgpt_credentials =
         data_home.as_deref().map(|home| DataPaths::under_home(home).chatgpt_credentials);
     let ai = Arc::new(beerminal_ai::Ai::new(

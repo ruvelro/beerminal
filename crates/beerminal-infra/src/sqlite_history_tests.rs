@@ -91,6 +91,36 @@ fn databases_from_before_remote_shells_are_upgraded() {
 }
 
 #[test]
+fn what_remote_shells_stored_under_the_names_they_claimed_is_dropped_once() {
+    let dir = std::env::temp_dir().join(format!("beerminal-renamed-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("history.db");
+    let claimed = HostKey { remote: true, ..host("prod-db") };
+    {
+        // As the previous version left it: no version, remote rows by claimed name.
+        let mut store = SqliteHistory::open(&path, 1000).unwrap();
+        store.insert(&host("mac"), &entry("local", 1)).unwrap();
+        store.insert(&claimed, &entry("claimed", 2)).unwrap();
+        store.import(&claimed, &[]).unwrap();
+        store.remember("ana@web", true);
+        store.connection.execute_batch("PRAGMA user_version = 0;").unwrap();
+    }
+    let mut store = SqliteHistory::open(&path, 1000).unwrap();
+    assert_eq!(commands(&store, &host("mac")), ["local"], "local history is untouched");
+    assert!(commands(&store, &claimed).is_empty());
+    assert!(!store.was_imported(&claimed).unwrap(), "the server's own is imported again");
+    assert_eq!(store.decision("ana@web"), Some(true), "consent is by destination already");
+
+    let typed = HostKey { remote: true, ..host("ana@web") };
+    store.insert(&typed, &entry("kept", 3)).unwrap();
+    drop(store);
+    let store = SqliteHistory::open(&path, 1000).unwrap();
+    assert_eq!(commands(&store, &typed), ["kept"], "nothing is dropped a second time");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn remote_host_decisions_are_remembered_and_can_change() {
     let mut store = SqliteHistory::in_memory(1000).unwrap();
     assert_eq!(store.decision("web"), None);
