@@ -607,7 +607,7 @@ Cada hito termina con algo usable y con las mediciones del apartado 2 repetidas.
 - **Dependencias:** `cargo audit` avisa de `lru 0.16` (fallo de solidez en `pop`, llega por
   glyphon 0.12) y de `ttf-parser` sin mantenimiento; ninguno tiene arreglo sin cambiar de versión
   de glyphon. `webpki-roots` usa la licencia CDLA-Permissive-2.0, permitida en `deny.toml`.
-- **Campana (M1):** suena la alerta del sistema (con `osascript`, como las notificaciones; las
+- **Campana (M1):** suena la alerta del sistema (con `NSBeep`, sin lanzar ningún proceso; las
   campanas a menos de 300 ms suenan como una) y, con la ventana sin foco, el Dock pide atención.
   `bell.sound = false` la silencia. No hay campana visual.
 - **Temas de otros terminales (M1):** en lugar de un importador que convierta archivos, la
@@ -812,6 +812,11 @@ Cada hito termina con algo usable y con las mediciones del apartado 2 repetidas.
     interfaz (`Lineup`), probado con letras; `emulator.rs` y `chatgpt/mod.rs` se repartieron
     por conceptos; las pestañas se guardan según cambian y no solo al salir; el nonce de bash
     ya no va dentro de `PS1`.
+  - *Después (2):* la campana suena con `NSBeep` dentro del propio proceso (crate
+    `objc2-app-kit`, que ya estaba en el árbol por `arboard`) en vez de lanzar `osascript`;
+    `running.rs` y `status.rs` se repartieron (`launch.rs`, `status_pieces.rs`). Medida la
+    búsqueda (⌘F) sin coincidencia, optimizada, a 200 columnas: 110 ms con el historial al
+    máximo (100 000 líneas) y unos 5 ms con el de fábrica (5 000); se deja como está.
   - *Dependencias:* quedan dos avisos sin arreglo posible hoy, ambos por `glyphon` 0.12 (la
     última): `lru` 0.16 (RUSTSEC-2026-0253) y `ttf-parser` sin mantenimiento.
 - **Icono:** una jarra de cerveza con un prompt en el cristal, dibujada con formas en

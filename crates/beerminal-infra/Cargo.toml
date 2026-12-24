@@ -15,3 +15,4 @@ toml = { version = "1", default-features = false, features = ["std", "parse", "s
 arboard = { version = "3", default-features = false }
 rusqlite = { version = "0.43", features = ["bundled"] }
 security-framework = { version = "3", default-features = false }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSGraphics"] }

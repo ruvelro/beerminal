@@ -1,4 +1,4 @@
-//! System notifications and the alert sound, through macOS' `osascript`.
+//! System notifications, through macOS' `osascript`, and the alert sound.
 
 use std::process::{Command, Stdio};
 
@@ -22,7 +22,9 @@ impl Notifier for SystemNotifier {
     }
 
     fn bell(&self) {
-        run_script(&["-e", "beep"]);
+        // The system's own alert sound, played by this process: nothing is
+        // started for it, however often a program rings.
+        objc2_app_kit::NSBeep();
     }
 }
 
