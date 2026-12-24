@@ -195,6 +195,18 @@ fn the_nonce_is_not_inherited_and_forged_marks_are_ignored() {
 }
 
 #[test]
+fn an_exported_prompt_takes_no_nonce_to_the_programs_run() {
+    let Some(sandbox) = Sandbox::new("exported", "export PS1") else {
+        return;
+    };
+    let block = sandbox.run("echo \"leaked=$(env | grep -c 'prompt-end')\"; (exit 4)");
+    assert!(sandbox.screen().contains("leaked=0"), "{}", sandbox.screen());
+    // And the prompt is still told apart: the block ended where it should.
+    assert_eq!(block.exit_code, Some(4));
+    assert_eq!(sandbox.run("true").exit_code, Some(0));
+}
+
+#[test]
 fn commands_kept_out_of_bashs_history_are_marked_as_such() {
     let Some(sandbox) = Sandbox::new("ignorespace", "HISTCONTROL=ignorespace") else {
         return;

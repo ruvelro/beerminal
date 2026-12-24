@@ -10,13 +10,17 @@ use crate::error::UiError;
 impl Running {
     /// Reopens the tabs that were open last time, after the first one.
     pub(super) fn restore_tabs(&mut self, tabs: Vec<SavedTab>) -> Result<(), UiError> {
+        self.restoring = true;
         for tab in tabs {
             // A tab that cannot be reopened is left out: the rest still are.
             if self.open_tab(Some(tab.first_leaf().clone())).is_ok() {
                 let _ = self.restore_panes(&tab);
             }
         }
-        self.select_tab(0)
+        let shown = self.select_tab(0);
+        self.restoring = false;
+        self.save_state();
+        shown
     }
 
     /// Splits the current terminal as `saved` was: it stands for the first
@@ -39,7 +43,7 @@ impl Running {
 
     /// Remembers the open tabs for the next launch, if the user wants that.
     pub(crate) fn save_state(&self) {
-        if !self.settings.config.restore_session {
+        if !self.settings.config.restore_session || self.restoring {
             return;
         }
         let terminals: Vec<&Tab> = self.ordered_tabs().collect();

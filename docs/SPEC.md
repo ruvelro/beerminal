@@ -379,10 +379,10 @@ Los logs nunca contienen comandos, salida ni claves; solo eventos y errores inte
 - **Llavero sin firma:** una compilación sin identidad de firma guarda las claves con
   `/usr/bin/security`, y otro programa del mismo usuario puede pedirlas con esa herramienta. La
   aplicación firmada no (ver la tabla).
-- **Nonce:** con bash va dentro de `PS1`; si el usuario exporta `PS1`, los procesos hijos lo
-  heredan. El de una sesión remota viaja en los argumentos de `ssh`, visibles con `ps` en la
-  máquina local mientras dura la conexión. En ambos casos hace falta además poder escribir en la
-  salida de ese terminal para aprovecharlo.
+- **Nonce:** el de una sesión remota viaja en los argumentos de `ssh`, visibles con `ps` en la
+  máquina local mientras dura la conexión; para aprovecharlo hace falta además poder escribir
+  en la salida de ese terminal. Con bash, `PS1` solo nombra la variable que lleva la marca, así
+  que un `PS1` exportado no se lo pasa a los programas (salvo con `shopt -u promptvars`).
 
 ## 8. Configuración y datos
 
@@ -808,6 +808,10 @@ Cada hito termina con algo usable y con las mediciones del apartado 2 repetidas.
     única dependencia nueva) y guarda las claves como ítems suyos; `script/bundle` se lo dice
     al compilar (`BEERMINAL_SIGNED`) cuando firma con una identidad. Comprobado con una clave
     de prueba: la herramienta `security` ya no la obtiene sin que macOS pregunte.
+  - *Deuda saldada después:* el orden de pestañas y paneles vive en un tipo propio sin
+    interfaz (`Lineup`), probado con letras; `emulator.rs` y `chatgpt/mod.rs` se repartieron
+    por conceptos; las pestañas se guardan según cambian y no solo al salir; el nonce de bash
+    ya no va dentro de `PS1`.
   - *Dependencias:* quedan dos avisos sin arreglo posible hoy, ambos por `glyphon` 0.12 (la
     última): `lru` 0.16 (RUSTSEC-2026-0253) y `ttf-parser` sin mantenimiento.
 - **Icono:** una jarra de cerveza con un prompt en el cristal, dibujada con formas en

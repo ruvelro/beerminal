@@ -34,13 +34,6 @@ pub(crate) struct TabId(u64);
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct TabGroup(u64);
 
-#[cfg(test)]
-impl TabGroup {
-    pub(super) fn for_tests(number: u64) -> Self {
-        Self(number)
-    }
-}
-
 pub(crate) struct Tab {
     pub(super) id: TabId,
     /// The tab of the bar this terminal is a pane of.

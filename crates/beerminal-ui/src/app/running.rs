@@ -16,6 +16,7 @@ use winit::dpi::LogicalSize;
 use winit::event_loop::{ActiveEventLoop, EventLoopProxy};
 use winit::window::{Theme as WindowTheme, Window};
 
+use super::lineup::Lineup;
 use super::messages::{settings_warning, WINDOW_TITLE};
 use super::mouse::MouseState;
 use super::notice::Notice;
@@ -36,10 +37,11 @@ const INITIAL_WINDOW_SIZE: LogicalSize<f64> = LogicalSize::new(900.0, 560.0);
 pub(crate) struct Running {
     /// The tab being shown.
     pub(super) tab: Tab,
-    /// The other tabs, left to right, skipping the one being shown.
-    pub(super) others: Vec<Tab>,
-    /// Where the shown tab sits among all of them, counting from the left.
-    pub(super) position: usize,
+    /// The other terminals, and where the shown one goes among them.
+    pub(super) lineup: Lineup<Tab>,
+    /// While the tabs of last time are being reopened: what there is so
+    /// far is not what to remember.
+    pub(super) restoring: bool,
     pub(super) tab_factory: TabFactory,
     /// The tab bar as last drawn, to map clicks to tabs.
     pub(super) tab_bar: Option<TabBar>,
@@ -181,8 +183,8 @@ impl Running {
         tab.notice = settings_warning(&loaded.warnings).map(Notice::info);
         let mut running = Self {
             tab,
-            others: Vec::new(),
-            position: 0,
+            lineup: Lineup::alone(),
+            restoring: false,
             tab_factory,
             tab_bar: None,
             status_bar: None,

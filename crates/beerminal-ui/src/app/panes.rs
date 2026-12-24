@@ -164,7 +164,7 @@ impl Running {
 
     /// Scrolls the pane `id` without giving it the keyboard.
     pub(super) fn scroll_pane(&mut self, id: TabId, lines: i32) {
-        if let Some(pane) = self.others.iter().find(|pane| pane.id == id) {
+        if let Some(pane) = self.lineup.others().iter().find(|pane| pane.id == id) {
             pane.session.scroll(beerminal_core::ports::ScrollRequest::Lines(lines));
             self.request_redraw();
         }
@@ -182,7 +182,9 @@ impl Running {
         for (id, area) in &layout {
             if *id == focused {
                 self.body.place(&self.tab.snapshot, *area, true);
-            } else if let Some(pane) = self.others.iter_mut().find(|pane| pane.id == *id) {
+            } else if let Some(pane) =
+                self.lineup.others_mut().iter_mut().find(|pane| pane.id == *id)
+            {
                 pane.refresh(false, &[], None, palette)?;
                 // What only the pane with the keyboard shows.
                 pane.snapshot.cursor = None;
