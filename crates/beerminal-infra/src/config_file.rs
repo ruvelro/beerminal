@@ -17,8 +17,30 @@ pub(crate) fn load_config(path: &Path, warnings: &mut Vec<String>) -> Config {
             warnings.push(format!("config.toml: {reason}"));
             Config::default()
         }
-        TextFile::Content(text) => parse_config(&text, warnings),
+        TextFile::Content(text) => {
+            let mut config = parse_config(&text, warnings);
+            drop_missing_shell(&mut config, warnings);
+            config
+        }
     }
+}
+
+/// A shell that cannot be run would leave the window without a terminal:
+/// it is said and the login shell is used instead.
+fn drop_missing_shell(config: &mut Config, warnings: &mut Vec<String>) {
+    let Some(program) = config.shell.as_deref() else {
+        return;
+    };
+    if !is_executable_file(Path::new(program)) {
+        warnings.push(format!("config.toml: shell.program \"{program}\" cannot be run"));
+        config.shell = None;
+    }
+}
+
+/// Whether `path` is a file that somebody may execute.
+pub fn is_executable_file(path: &Path) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    path.metadata().is_ok_and(|data| data.is_file() && data.permissions().mode() & 0o111 != 0)
 }
 
 fn parse_config(text: &str, warnings: &mut Vec<String>) -> Config {
@@ -53,6 +75,20 @@ mod tests {
         assert_eq!(config.font_family, Config::default().font_family);
         assert_eq!(config.theme.as_str(), "dracula");
         assert_eq!(warnings.len(), 2, "{warnings:?}");
+    }
+
+    #[test]
+    fn a_shell_that_cannot_be_run_is_dropped_with_a_warning() {
+        let mut warnings = Vec::new();
+        let mut config = parse_config("[shell]\nprogram = \"/nonexistent/fish\"", &mut warnings);
+        drop_missing_shell(&mut config, &mut warnings);
+        assert_eq!(config.shell, None);
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
+
+        let mut config = parse_config("[shell]\nprogram = \"/bin/sh\"", &mut warnings);
+        drop_missing_shell(&mut config, &mut warnings);
+        assert_eq!(config.shell.as_deref(), Some("/bin/sh"));
+        assert_eq!(warnings.len(), 1);
     }
 
     #[test]

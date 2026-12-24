@@ -4,7 +4,7 @@ Terminal nativo para macOS, escrito en Rust. Se comporta como un terminal clási
 puñado de funciones de productividad, con el menor consumo posible de CPU y memoria.
 
 - **Terminal primero:** vim, htop, ssh o tmux funcionan como en cualquier otro terminal.
-- **Reposo gratis:** sin actividad no se redibuja ni se despierta ningún hilo (0 % de CPU, unos 33 MB de RAM).
+- **Reposo gratis:** sin actividad no se redibuja ni se despierta ningún hilo (0 % de CPU, unos 33 MB de RAM). Mientras un comando sigue en marcha, la barra inferior actualiza su cronómetro una vez por segundo (por minuto pasada una hora).
 - **Local:** sin cuenta propia, sin nube y sin telemetría.
 - **Seguro por defecto:** nada se ejecuta, se escribe en disco ni sale por red sin que tú lo pidas.
 
@@ -55,6 +55,11 @@ BEERMINAL_SIGN_IDENTITY="Developer ID Application: Nombre (EQUIPO)" BEERMINAL_NO
 
 El perfil se guarda una vez con `xcrun notarytool store-credentials beerminal`; las credenciales
 se quedan en el llavero, nunca en el repositorio.
+
+Con el perfil, `script/dmg` notariza primero la aplicación y le grapa el recibo, luego hace lo
+mismo con la imagen y termina preguntando a Gatekeeper (`spctl`) si las acepta. El flujo de
+*Releases* de GitHub no tiene el certificado: lo que publica va con firma *ad hoc*; la imagen
+firmada se construye en el Mac que tiene la identidad.
 
 El aviso de versión nueva está apagado de fábrica (`updates.check`, en Ajustes).
 

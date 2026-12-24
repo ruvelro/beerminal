@@ -32,7 +32,8 @@ pub fn encode_request(id: u64, query: &Query) -> Vec<u8> {
     let mut request = REQUEST_KEY.to_vec();
     request.extend(format!("{id};{operation};").into_bytes());
     for byte in path.to_string_lossy().bytes() {
-        if byte.is_ascii_control() || matches!(byte, b'%' | b';' | 0x7f) {
+        // The backslash too: bash's decoder would take it as an escape.
+        if byte.is_ascii_control() || matches!(byte, b'%' | b';' | b'\\' | 0x7f) {
             request.extend(format!("%{byte:02X}").into_bytes());
         } else {
             request.push(byte);
@@ -65,5 +66,7 @@ mod tests {
         assert!(body.iter().all(|byte| !byte.is_ascii_control()));
         assert_eq!(request.last(), Some(&REQUEST_END));
         assert!(String::from_utf8_lossy(body).contains("a%3Bb%25c%1E%1B[201~%0Drm -rf x"));
+        let request = encode_request(2, &Query::Read(PathBuf::from("/tmp/a\\tb")));
+        assert!(String::from_utf8_lossy(&request).contains("/tmp/a%5Ctb"), "no escapes for bash");
     }
 }

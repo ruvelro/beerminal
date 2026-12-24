@@ -289,13 +289,33 @@ impl Running {
         if self.status_second != Some(counted) {
             self.request_redraw();
         }
-        Some(since + Duration::from_secs(counted + 1))
+        Some(since + Duration::from_secs(next_change(counted)))
+    }
+}
+
+/// The second at which a count that shows `counted` seconds reads
+/// differently: past the hour only minutes are shown, so nothing wakes up
+/// in between.
+fn next_change(counted: u64) -> u64 {
+    const HOUR: u64 = 3600;
+    if counted < HOUR {
+        counted + 1
+    } else {
+        (counted / 60 + 1) * 60
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_long_count_wakes_up_once_a_minute() {
+        assert_eq!(next_change(0), 1);
+        assert_eq!(next_change(3599), 3600);
+        assert_eq!(next_change(3600), 3660);
+        assert_eq!(next_change(3725), 3780);
+    }
 
     fn state<'a>(phase: AssistPhase, status: &'a TabStatus, now: Instant) -> BarState<'a> {
         static SHORTCUTS: std::sync::OnceLock<Shortcuts> = std::sync::OnceLock::new();

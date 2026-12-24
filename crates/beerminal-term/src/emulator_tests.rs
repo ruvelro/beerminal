@@ -230,3 +230,17 @@ fn rows_are_as_the_shell_left_them_when_spacing_is_off() {
     emulator.process(b"> ");
     assert_eq!(screen_of(&emulator), ["> ls", "a.txt", ">"]);
 }
+
+#[test]
+fn wrapped_lines_and_wide_characters_are_read_as_they_were_written() {
+    let (mut emulator, _events) = emulator();
+    let local = SessionNonce::from_random([0x11; 16]);
+    emulator.process(b"> x\r\n");
+    emulator.process(&mark(&local, "command-start;cmd=x"));
+    let long = "error: /una/ruta/bastante/larga/que/no/cabe/en/cuarenta/columnas.rs";
+    emulator.process(format!("{long}\r\n日本語 ok\r\n").as_bytes());
+    emulator.process(&mark(&local, "command-end;status=1"));
+    emulator.process(b"> ");
+    let block = emulator.last_block().unwrap();
+    assert_eq!(emulator.block_output(block.id), Some(format!("{long}\n日本語 ok\n")));
+}

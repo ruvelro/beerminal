@@ -89,6 +89,9 @@ pub(super) fn shown_lines(
             let mut change = prefixed(wrap_text(&plan.removed, inner), PanelTone::Removed, "- ");
             change.extend(prefixed(wrap_text(&plan.added, inner), PanelTone::Added, "+ "));
             lines.extend(window(change, scroll));
+            if let Some(reason) = shown.warning {
+                lines.push(PanelLine::new(text::sensitive_file(reason), PanelTone::Warning));
+            }
             lines.push(muted(text::ACCEPT_PATCH.to_owned()));
         }
         (Some(ProposedAction::Patch(patch)), Some(Err(reason))) => {

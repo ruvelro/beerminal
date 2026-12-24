@@ -4,6 +4,7 @@ use std::time::{Duration, Instant};
 
 use alacritty_terminal::grid::{Dimensions, Scroll};
 use alacritty_terminal::index::{Column, Line, Point};
+use alacritty_terminal::term::cell::Flags;
 use alacritty_terminal::term::{Config, Osc52, Term, TermMode};
 use alacritty_terminal::vte::ansi::Processor;
 use beerminal_core::block::{visible_spans, Block, BlockTracker, StreamLine};
@@ -165,10 +166,25 @@ impl Emulator {
         let mut output = String::new();
         for line in first..end {
             let row = &grid[Line(i32::try_from(line).ok()?)];
-            let text: String =
-                (0..self.term.columns()).map(|column| row[Column(column)].c).collect();
-            output.push_str(text.trim_end());
-            output.push('\n');
+            // The second cell of a wide character holds nothing of its own.
+            let text: String = (0..self.term.columns())
+                .map(|column| &row[Column(column)])
+                .filter(|cell| !cell.flags.contains(Flags::WIDE_CHAR_SPACER))
+                .map(|cell| cell.c)
+                .collect();
+            // A line too long for the window goes on in the next row: it is
+            // one line of text, not two.
+            let wrapped = self
+                .term
+                .columns()
+                .checked_sub(1)
+                .is_some_and(|last| row[Column(last)].flags.contains(Flags::WRAPLINE));
+            if wrapped {
+                output.push_str(&text);
+            } else {
+                output.push_str(text.trim_end());
+                output.push('\n');
+            }
         }
         Some(output)
     }

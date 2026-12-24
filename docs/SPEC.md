@@ -296,30 +296,40 @@ solo apuntan hacia dentro.
 
 ### 5.2 Puertos del núcleo
 
-`HistoryStore`, `FileSystem`, `CommandCatalog`, `CompletionSource`, `AiProvider`, `SecretStore`,
-`Clock`. El núcleo se prueba con implementaciones falsas en memoria; ningún test del núcleo toca
-disco, red ni reloj real.
+Un archivo por puerto en `ports/`: `AiProvider` y `AiAccounts`, `Clipboard`, `FileSystem`,
+`HistoryStore`, `Notifier`, `UrlOpener`, `PatchWriter`, `RemoteHostStore`, `SecretStore`,
+`SettingsSource`, `TerminalSession`, `UpdateChecker` y `WindowStateStore`. La hora la pasa quien
+llama, como parámetro. El núcleo se prueba con implementaciones falsas en memoria; ningún test
+del núcleo toca disco, red ni reloj real.
 
 ### 5.3 Estructura del núcleo
 
 ```
 beerminal-core/src/
-  session/      identidad de host, sesión, estado
+  shell/        marcas de integración, nonce, contexto (usuario, host, directorio)
   block/        bloque, estado, código de salida
-  history/      entrada, filtro por host, búsqueda, sugerencia
+  screen/       celdas, instantánea, paneles, barras y avisos
+  history/      entrada, clave de host, búsqueda, política de guardado
   input/        búfer de línea, cursor, operaciones de edición, deshacer
+  keys/         teclas, atajos y su codificación
+  mouse/, paste/, links/   ratón, pegado y enlaces
   highlight/    tokenizador, clases de token, clasificador
-  completion/   motor, candidato, ranking, trait de fuente
+  completion/   motor, candidato, ranking, fuentes
+  correction/, followup/, snippet/, palette/   erratas, siguiente paso, snippets, paleta
+  remote/       consultas de archivos a una shell remota
   redaction/    patrones y redactor
-  diagnosis/    contexto de error, propuesta, validación de parches, patrones destructivos
-  theme/        modelo de tema, color, validación
+  diagnosis/    contexto de error, propuesta, validación de parches, avisos de peligro
+  config/, theme/   ajustes y temas
   ports/        un archivo por trait
 ```
 
 ### 5.4 Concurrencia
 
-Sin runtime asíncrono. Hilo principal para interfaz; un hilo lector por PTY; un grupo pequeño de
-hilos para trabajo bloqueante (SQLite, disco, red). Comunicación por canales; el hilo principal se
+Sin runtime asíncrono. Hilo principal para la interfaz; por cada terminal, un hilo lector y uno
+escritor de su PTY; un único hilo para el historial (SQLite), compartido por todas las pestañas, y
+otro para las preguntas al disco. El resto son hilos de una sola tarea que nacen cuando hacen
+falta y mueren al acabar: una petición a la IA, una lectura del llavero, un inicio de sesión, el
+aviso de versión, el cierre de un terminal. Comunicación por canales; el hilo principal se
 despierta solo cuando hay algo que dibujar.
 
 ## 6. Normas de código
@@ -351,17 +361,30 @@ despierta solo cuando hay algo que dibujar.
 | Secuencias de escape peligrosas | Portapapeles por secuencia de escape (OSC 52) desactivado, tanto escribir como leer; consultas que devuelven el título u otros datos al programa, desactivadas |
 | Pegado malicioso | Pegado delimitado; aviso si el texto pegado tiene varias líneas o caracteres de control |
 | Fuga de secretos a la IA | Redacción obligatoria, vista previa del envío, consentimiento inicial, límite de tamaño |
-| Respuesta de la IA manipulada por la salida del terminal | La respuesta es dato no fiable: esquema estricto, ninguna acción sin confirmación, aviso en comandos destructivos |
+| Respuesta de la IA manipulada por la salida del terminal | La respuesta es dato no fiable: esquema estricto, ninguna acción sin confirmación, aviso en comandos destructivos y en parches a archivos que se ejecutan solos (arranque de la shell, `.git/`, `.ssh/`, `.envrc`…) |
 | Parche que escribe fuera del proyecto | Canonización de ruta, confinamiento al directorio actual, comprobación de hash, escritura atómica y copia de seguridad |
 | Claves de API en disco | Se guardan en el llavero de macOS; nunca en el archivo de configuración ni en logs. Solo se escriben cuando el usuario las teclea en el panel de ajustes |
 | Historial legible por terceros | Base de datos con permisos `0600` en directorio `0700`; redacción opcional al guardar; comandos con espacio inicial no se guardan |
 | Contraseñas capturadas | El modo directo nunca registra teclas; solo se guarda lo enviado desde el modo editor |
-| Integración remota no deseada | Consentimiento por host; el script no escribe en el servidor |
+| Integración remota no deseada | Consentimiento por host. El script no deja nada en el servidor, salvo con zsh: un directorio temporal privado con su `.zshenv`, sin el nonce, que el propio zsh borra al leerlo |
 | Cadena de suministro | Dependencias mínimas y auditadas, lockfile versionado |
 | Credenciales de un inicio de sesión | PKCE, `state` y `nonce` nuevos en cada intento; vuelta del navegador solo a `127.0.0.1`/`localhost` en un puerto que elige el sistema; firma del ID token comprobada con las claves publicadas. La sesión de ChatGPT, en un archivo `0600` escrito de forma atómica; la de Claude la guarda `ant` |
-| Tráfico de red inesperado | Las únicas conexiones salientes son al proveedor de IA configurado. Sin telemetría ni actualización automática en la primera versión |
+| Tráfico de red inesperado | Las únicas conexiones salientes son al proveedor de IA configurado y, solo si se activa `updates.check`, una pregunta a GitHub por la última versión. Sin telemetría ni actualización automática |
 
 Los logs nunca contienen comandos, salida ni claves; solo eventos y errores internos.
+
+### Límites conocidos
+
+- **Llavero:** las claves se guardan y se leen con `/usr/bin/security`, de modo que el ítem no
+  queda ligado a la firma de Beerminal: otro programa del mismo usuario puede pedirlo con esa
+  misma herramienta. Ligarlo a la firma exige usar Security.framework directamente (pendiente).
+- **Historial remoto:** se guarda bajo el usuario y el host que declara la shell remota. Un
+  servidor integrado podría declarar los de otro y mezclar su historial con el de aquel
+  (pendiente: incluir en la clave el destino que el usuario tecleó).
+- **Nonce:** con bash va dentro de `PS1`; si el usuario exporta `PS1`, los procesos hijos lo
+  heredan. El de una sesión remota viaja en los argumentos de `ssh`, visibles con `ps` en la
+  máquina local mientras dura la conexión. En ambos casos hace falta además poder escribir en la
+  salida de ese terminal para aprovecharlo.
 
 ## 8. Configuración y datos
 
@@ -755,11 +778,37 @@ Cada hito termina con algo usable y con las mediciones del apartado 2 repetidas.
   `vX.Y.Z`. Sin identidad de Apple la firma es *ad hoc*.
 - **Aviso de versión nueva:** `updates.check` (apagado de fábrica) pregunta al abrir por la última
   *release* de GitHub (`UpdateChecker`, `GitHubReleases`) y lo dice en un aviso; no descarga nada.
+- **Auditoría del 2026-12-24:**
+  - *Ventana tapada con salida continua:* el cambio se queda sin acusar hasta que la ventana se
+    ve, así que el lector de la PTY deja de despertar a la interfaz.
+  - *Shell que no se puede ejecutar:* un `shell.program` (o `$SHELL`) inexistente se descarta
+    con un aviso y se usa la siguiente; una pestaña restaurada que no abre se omite.
+  - *Importación del historial de zsh:* se lee solo el final del archivo (8 MB); si no se pudo
+    leer no se anota como importado y se reintenta en el siguiente arranque. Tras cada comando
+    ya no se pregunta a la base de datos si el host está importado.
+  - *Historial:* una sola conexión y un solo hilo para todas las pestañas y paneles.
+  - *Cierre de un terminal:* la espera a que la shell termine ocurre en un hilo aparte.
+  - *Fuentes:* una familia distinta de Menlo carga solo los archivos cuyo nombre empieza como
+    ella (y todas las del sistema solo si así no aparece). Se añade Hiragino Sans GB de reserva
+    para chino, japonés y coreano.
+  - *Editor:* el deshacer tiene tope también al borrar; las flechas arriba y abajo cuentan
+    caracteres visibles, no puntos de código.
+  - *Salida que va a la IA:* las líneas partidas por el ancho de la ventana se unen y los
+    caracteres anchos no llevan un espacio detrás.
+  - *Guardado:* un `config.toml` que es un enlace simbólico sigue siéndolo; se escribe el
+    archivo al que apunta. Las tuberías con nombre no se abren.
+  - *Inicio de sesión:* las direcciones de claves y de revocación de ChatGPT deben ser de
+    `auth.openai.com`; `ant` tiene 30 s para dar el token.
+  - *Redacción:* contraseñas de `zip`, `unzip` y `7z`, firmas de direcciones prefirmadas y
+    tokens de Google OAuth, Shopify, DigitalOcean y webhooks.
+  - *Dependencias:* quedan dos avisos sin arreglo posible hoy, ambos por `glyphon` 0.12 (la
+    última): `lru` 0.16 (RUSTSEC-2026-0253) y `ttf-parser` sin mantenimiento.
 - **Icono:** una jarra de cerveza con un prompt en el cristal, dibujada con formas en
   `script/icon.swift`. `script/icon` genera `assets/Beerminal.icns`, que se guarda en el
   repositorio y `script/bundle` copia a la aplicación.
 - **Nombre:** el programa se presenta como «🍺 Beerminal» (título de la ventana y nombre de la
-  aplicación). El ejecutable, el identificador y las carpetas siguen siendo `beerminal`.
+  aplicación). El ejecutable y las carpetas siguen siendo `beerminal`; el identificador de la
+  aplicación es `net.ruvelro.beerminal`.
 - **Mensajes:** los avisos de configuración mezclan español con el detalle del error en inglés.
 
 ## 10. Preguntas abiertas

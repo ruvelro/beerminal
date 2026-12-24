@@ -77,6 +77,10 @@ pub(crate) fn dangerous_command(reason: &str) -> String {
     format!("⚠ Revísalo antes de ejecutarlo: {reason}")
 }
 
+pub(crate) fn sensitive_file(reason: &str) -> String {
+    format!("⚠ Revísalo antes de aplicarlo: {reason}")
+}
+
 /// A tab's shell could not be started or no longer listens.
 pub(crate) fn session_failed(error: &beerminal_core::ports::SessionError) -> String {
     use beerminal_core::ports::SessionError;

@@ -119,7 +119,7 @@ impl LineBuffer {
         if start == 0 {
             return false;
         }
-        let column = self.text[start..self.cursor].chars().count();
+        let column = self.text[start..self.cursor].graphemes(true).count();
         let previous_start = self.text[..start - 1].rfind('\n').map_or(0, |index| index + 1);
         self.cursor = offset_of_column(&self.text, previous_start, start - 1, column);
         true
@@ -131,7 +131,7 @@ impl LineBuffer {
         if end == self.text.len() {
             return false;
         }
-        let column = self.text[self.line_start()..self.cursor].chars().count();
+        let column = self.text[self.line_start()..self.cursor].graphemes(true).count();
         let next_start = end + 1;
         let next_end =
             self.text[next_start..].find('\n').map_or(self.text.len(), |i| next_start + i);
@@ -184,9 +184,11 @@ fn sanitize(text: &str) -> String {
         .collect()
 }
 
-/// Byte offset of the `column`-th character of the line `start..end`, or its end.
+/// Byte offset of the `column`-th character of the line `start..end`, or
+/// its end. A character is what the user sees as one: never the middle of
+/// an emoji or between a letter and its accent.
 fn offset_of_column(text: &str, start: usize, end: usize, column: usize) -> usize {
-    text[start..end].char_indices().nth(column).map_or(end, |(index, _)| start + index)
+    text[start..end].grapheme_indices(true).nth(column).map_or(end, |(index, _)| start + index)
 }
 
 #[cfg(test)]

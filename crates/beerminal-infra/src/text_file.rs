@@ -16,6 +16,10 @@ pub(crate) enum TextFile {
 }
 
 pub(crate) fn read_text_file(path: &Path) -> TextFile {
+    // Asked before opening: a named pipe nobody writes to would hold `open`.
+    if path.metadata().is_ok_and(|data| !data.is_file()) {
+        return TextFile::Unreadable("not a regular file".to_owned());
+    }
     let file = match File::open(path) {
         Ok(file) => file,
         Err(error) if error.kind() == ErrorKind::NotFound => return TextFile::Missing,

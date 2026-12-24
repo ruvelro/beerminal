@@ -14,7 +14,7 @@ pub(crate) const SIGN_IN_TIMEOUT: Duration = Duration::from_secs(300);
 /// How often the listener checks for the browser while waiting.
 const POLL: Duration = Duration::from_millis(200);
 /// How long a connected browser has to send its request.
-const READ_TIMEOUT: Duration = Duration::from_secs(10);
+const READ_TIMEOUT: Duration = Duration::from_secs(2);
 const MAX_REQUEST_LINE: u64 = 8 * 1024;
 /// The page the browser shows once it has handed over the answer. Whether
 /// the sign-in worked is only known later, so it points back to Beerminal.

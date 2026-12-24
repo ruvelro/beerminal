@@ -24,6 +24,8 @@ const LOCATIONS: &[&str] = &["/opt/homebrew/bin/ant", "/usr/local/bin/ant"];
 const OVERRIDES: &[&str] = &["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"];
 const POLL: Duration = Duration::from_millis(200);
 const MAX_TOKEN_LEN: usize = 8 * 1024;
+/// How long `ant` may take to print (and renew, if needed) the access token.
+const TOKEN_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// How a compiled program starts on macOS: one architecture or several.
 const BINARY_MAGICS: &[[u8; 4]] =
@@ -54,16 +56,25 @@ pub(crate) fn has_sign_in(home: Option<&Path>) -> bool {
 
 /// A current access token of the Console sign-in, renewed by `ant` if needed.
 pub(crate) fn access_token(program: &Path) -> Result<String, AiError> {
-    let output = command(program)
+    let mut child = command(program)
         .args(["auth", "print-credentials", "--access-token"])
         .stdin(Stdio::null())
-        .output()
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
         .map_err(|error| AiError::NotConfigured(format!("no se pudo ejecutar ant: {error}")))?;
-    let token = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+    // Renewing the session talks to the network: it may not hang the request.
+    let succeeded = wait(&mut child, TOKEN_TIMEOUT) == Some(true);
+    let mut printed = Vec::new();
+    if let Some(output) = child.stdout.take() {
+        // A token fits in the pipe, so nothing was waiting to be read.
+        let _ = output.take(MAX_TOKEN_LEN as u64 + 1).read_to_end(&mut printed);
+    }
+    let token = String::from_utf8_lossy(&printed).trim().to_owned();
     let usable = !token.is_empty()
         && token.len() <= MAX_TOKEN_LEN
         && token.bytes().all(|byte| byte.is_ascii_graphic());
-    if output.status.success() && usable {
+    if succeeded && usable {
         return Ok(token);
     }
     Err(AiError::NotConfigured(

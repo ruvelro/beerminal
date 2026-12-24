@@ -31,7 +31,10 @@ const PASSWORD_FLAG_PROGRAMS: &[&str] = &["sshpass"];
 /// Programs whose `login` subcommand takes a password after `-p`.
 const CONTAINER_TOOLS: &[&str] = &["docker", "podman"];
 /// Programs that take the password glued to `-p` (`-phunter2`).
-const ATTACHED_PASSWORD_PROGRAMS: &[&str] = &["mysql", "mariadb", "mysqldump", "mysqladmin"];
+const ATTACHED_PASSWORD_PROGRAMS: &[&str] =
+    &["mysql", "mariadb", "mysqldump", "mysqladmin", "7z", "7za", "7zz"];
+/// Programs whose capital `-P` takes a password as its next argument.
+const ARCHIVE_TOOLS: &[&str] = &["zip", "unzip"];
 
 /// Returns `command` with anything that looks like a secret replaced by a mask.
 ///
@@ -50,23 +53,29 @@ pub fn redact(command: &str) -> String {
     let runs = |names: &[&str]| programs.iter().any(|word| names.contains(&word.as_str()));
     let password_flag = runs(PASSWORD_FLAG_PROGRAMS) || (runs(CONTAINER_TOOLS) && runs(&["login"]));
     let attached_password = runs(ATTACHED_PASSWORD_PROGRAMS);
+    let archive_password = runs(ARCHIVE_TOOLS);
+    // As written: `unzip -p` prints a file, `unzip -P` takes a password.
+    let mut previous_as_written = String::new();
 
     for range in words {
         let word = &command[range.clone()];
-        let replacement =
-            if follows_secret_introducer(&previous) || (password_flag && previous == "-p") {
-                MASK.to_owned()
-            } else if matches!(previous.as_str(), "-u" | "--user") {
-                mask_after_colon(word)
-            } else if attached_password && word.len() > 2 && word.starts_with("-p") {
-                format!("-p{MASK}")
-            } else {
-                redact_word(word)
-            };
+        let replacement = if follows_secret_introducer(&previous)
+            || (password_flag && previous == "-p")
+            || (archive_password && previous_as_written == "-P")
+        {
+            MASK.to_owned()
+        } else if matches!(previous.as_str(), "-u" | "--user") {
+            mask_after_colon(word)
+        } else if attached_password && word.len() > 2 && word.starts_with("-p") {
+            format!("-p{MASK}")
+        } else {
+            redact_word(word)
+        };
         output.push_str(&command[copied..range.start]);
         output.push_str(&replacement);
         copied = range.end;
-        previous = unquoted(word).to_lowercase();
+        previous_as_written = unquoted(word).to_owned();
+        previous = previous_as_written.to_lowercase();
     }
     output.push_str(&command[copied..]);
     output
@@ -134,6 +143,14 @@ mod tests {
             redact("curl -H Authorization: Bearer abcdef x"),
             "curl -H Authorization: Bearer [REDACTED] x"
         );
+    }
+
+    #[test]
+    fn archive_passwords_are_masked_and_printing_a_file_is_not() {
+        assert_eq!(redact("zip -P hunter2 a.zip notas"), "zip -P [REDACTED] a.zip notas");
+        assert_eq!(redact("unzip -P hunter2 a.zip"), "unzip -P [REDACTED] a.zip");
+        assert_eq!(redact("unzip -p a.zip notas.txt"), "unzip -p a.zip notas.txt");
+        assert_eq!(redact("7z x -phunter2 a.7z"), "7z x -p[REDACTED] a.7z");
     }
 
     #[test]

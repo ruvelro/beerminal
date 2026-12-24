@@ -1,9 +1,9 @@
 //! The ChatGPT sign-in as kept on disk: one JSON file readable only by the
 //! user, written atomically, as OpenAI's guide for local apps describes.
 
-use std::fs::OpenOptions;
+use std::fs::{DirBuilder, OpenOptions};
 use std::io::Write;
-use std::os::unix::fs::OpenOptionsExt;
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::PathBuf;
 
 use beerminal_core::ports::AiError;
@@ -111,13 +111,15 @@ impl CredentialFile {
             AiError::NotConfigured(format!("no se pudo guardar la sesión: {error}"))
         };
         if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent).map_err(fail)?;
+            DirBuilder::new().recursive(true).mode(0o700).create(parent).map_err(fail)?;
         }
         let temporary = path.with_extension("json.tmp");
+        // One left by an interrupted save. Created new and private: never
+        // written through a link, nor with the permissions of an old file.
+        let _ = std::fs::remove_file(&temporary);
         let mut file = OpenOptions::new()
             .write(true)
-            .create(true)
-            .truncate(true)
+            .create_new(true)
             .mode(0o600)
             .open(&temporary)
             .map_err(fail)?;

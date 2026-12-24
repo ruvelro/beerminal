@@ -22,6 +22,10 @@ pub(crate) enum Access {
 /// The directory must exist. Nothing is left behind on failure.
 pub(crate) fn write_atomically(path: &Path, content: &[u8], access: Access) -> io::Result<()> {
     let invalid = |what: &str| io::Error::new(io::ErrorKind::InvalidInput, what.to_owned());
+    // A link (dotfiles kept in a repository, say) stays a link: what it
+    // points to is the file that is replaced.
+    let resolved = if path.is_symlink() { Some(fs::canonicalize(path)?) } else { None };
+    let path = resolved.as_deref().unwrap_or(path);
     let directory = path.parent().ok_or_else(|| invalid("the file has no directory"))?;
     let name = path.file_name().ok_or_else(|| invalid("the file has no name"))?;
     let temporary =
@@ -33,7 +37,11 @@ pub(crate) fn write_atomically(path: &Path, content: &[u8], access: Access) -> i
         write_aside(&temporary, path, content, access).and_then(|()| fs::rename(&temporary, path));
     if written.is_err() {
         let _ = fs::remove_file(&temporary);
+        return written;
     }
+    // The new name is on disk too; a file system that cannot do this still
+    // has the file.
+    let _ = fs::File::open(directory).and_then(|directory| directory.sync_all());
     written
 }
 
@@ -88,6 +96,20 @@ mod tests {
         assert_eq!(fs::read_to_string(&file).unwrap(), "dos");
         assert_eq!(names(&dir), ["datos.txt"]);
         assert_eq!(mode(&file), 0o600);
+    }
+
+    #[test]
+    fn a_link_stays_a_link_and_its_target_is_replaced() {
+        let dir = temp_dir("link");
+        fs::create_dir_all(dir.join("dotfiles")).unwrap();
+        let real = dir.join("dotfiles/config.toml");
+        fs::write(&real, "viejo").unwrap();
+        let link = dir.join("config.toml");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        write_atomically(&link, b"nuevo", Access::AsBefore).unwrap();
+        assert!(link.is_symlink());
+        assert_eq!(fs::read_to_string(&real).unwrap(), "nuevo");
+        assert_eq!(names(&dir.join("dotfiles")), ["config.toml"]);
     }
 
     #[test]

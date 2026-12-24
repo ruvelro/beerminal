@@ -25,6 +25,10 @@ const TOKEN_PREFIXES: &[(&str, usize)] = &[
     ("hf_", 30),
     ("SG.", 40),
     ("eyJ", 40),
+    ("ya29.", 30),
+    ("shpat_", 30),
+    ("dop_v1_", 30),
+    ("whsec_", 24),
 ];
 
 /// Replaces every recognised token inside `word` with `mask`.

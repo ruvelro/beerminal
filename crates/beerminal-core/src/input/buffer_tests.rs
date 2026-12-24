@@ -109,3 +109,16 @@ fn vertical_movement_keeps_the_column() {
     assert_eq!(line.cursor(), 2);
     assert!(!line.move_up());
 }
+
+#[test]
+fn vertical_movement_never_lands_inside_a_character() {
+    // A family emoji is seven code points and an accented letter two.
+    let mut buffer = LineBuffer::default();
+    buffer.insert("abc\n👨‍👩‍👧e\u{301}x");
+    assert!(buffer.move_up());
+    assert_eq!(buffer.cursor(), 3, "third column of a three-letter line");
+    buffer.move_line_start();
+    buffer.move_right();
+    assert!(buffer.move_down());
+    assert_eq!(&buffer.text()[buffer.cursor()..], "e\u{301}x", "right after the emoji");
+}
