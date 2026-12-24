@@ -241,8 +241,11 @@ impl Running {
             // then they have nothing more to announce.
             SessionEvent::ContentChanged => {
                 let group = self.tab.group;
+                let occluded = self.occluded;
                 let visible = self.all_tabs().find(|tab| tab.id == id && tab.group == group);
-                if let Some(tab) = visible {
+                // A covered window draws nothing: the change stays announced,
+                // so the reader says no more until the window shows again.
+                if let Some(tab) = visible.filter(|_| !occluded) {
                     tab.content_seen();
                     self.request_redraw();
                 }

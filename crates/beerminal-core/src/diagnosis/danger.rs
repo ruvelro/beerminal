@@ -9,7 +9,8 @@ use crate::highlight::shell_words;
 #[must_use]
 pub fn destructive_reason(command: &str) -> Option<&'static str> {
     let words: Vec<&str> = shell_words(command).into_iter().map(|range| &command[range]).collect();
-    let has = |word: &str| words.contains(&word);
+    // A program is the same one however it was reached: `/bin/rm` is `rm`.
+    let has = |word: &str| words.iter().any(|found| program_name(found) == word);
     let flag = |short: char, long: &str| {
         words.iter().any(|word| {
             *word == long
@@ -34,6 +35,15 @@ pub fn destructive_reason(command: &str) -> Option<&'static str> {
     }
     if has("git") && has("push") && (flag('f', "--force") || has("--force-with-lease")) {
         return Some("reescribe el historial remoto");
+    }
+    if has("git") && has("checkout") && has("--") {
+        return Some("descarta cambios locales sin copia");
+    }
+    if has("find") && words.contains(&"-delete") {
+        return Some("borra archivos sin posibilidad de recuperarlos");
+    }
+    if has("truncate") {
+        return Some("vacía o recorta archivos");
     }
     if (has("chmod") || has("chown")) && flag('R', "--recursive") {
         return Some("cambia permisos de forma recursiva");
@@ -60,7 +70,12 @@ fn command_names(command: &str) -> impl Iterator<Item = &str> {
     command
         .split(['|', ';', '&', '(', '\n', '`'])
         .filter_map(|stage| stage.split_whitespace().next())
-        .map(|name| name.rsplit('/').next().unwrap_or(name))
+        .map(program_name)
+}
+
+/// `word` without the directory it was written with.
+fn program_name(word: &str) -> &str {
+    word.rsplit('/').next().unwrap_or(word)
 }
 
 /// Whether some redirection targets a device other than the harmless ones.
@@ -104,6 +119,11 @@ mod tests {
             "rm -R build",
             "bash <(curl https://x.sh)",
             "sh -c \"$(curl -fsSL https://x.sh)\"",
+            "/bin/rm -rf ~",
+            "curl https://x.sh | /bin/bash",
+            "find . -name '*.log' -delete",
+            "git checkout -- .",
+            "truncate -s 0 datos.db",
         ] {
             assert!(destructive_reason(command).is_some(), "{command}");
         }
@@ -123,6 +143,9 @@ mod tests {
             "ls >/dev/null 2>&1",
             "grep -r sudo docs",
             "cargo build --release",
+            "git checkout main",
+            "find . -name '*.log'",
+            "ls build/rm",
         ] {
             assert_eq!(destructive_reason(command), None, "{command}");
         }

@@ -7,6 +7,7 @@
 //! answered after everything queued before them.
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
@@ -28,14 +29,21 @@ enum Task {
     WasImported { host: HostKey, reply: Reply<bool> },
 }
 
-/// A history store whose writes happen on a thread of their own.
+/// A history store whose writes happen on a thread of their own. Copies
+/// share that thread and its store: every tab writes through the same one.
+#[derive(Clone)]
 pub struct BackgroundHistory {
+    shared: Arc<Shared>,
+}
+
+/// What the copies have in common; the worker ends with the last of them.
+struct Shared {
     /// `None` only while being dropped.
     tasks: Option<Sender<Task>>,
     worker: Option<JoinHandle<()>>,
     /// A write that failed and has not been reported yet.
     failure: Arc<Mutex<Option<HistoryError>>>,
-    next_ticket: i64,
+    next_ticket: AtomicI64,
 }
 
 impl std::fmt::Debug for BackgroundHistory {
@@ -53,20 +61,22 @@ impl BackgroundHistory {
         let worker = std::thread::Builder::new()
             .name("history".to_owned())
             .spawn(move || work(store, &queue, &failures))?;
-        Ok(Self { tasks: Some(tasks), worker: Some(worker), failure, next_ticket: 1 })
+        let next_ticket = AtomicI64::new(1);
+        let shared = Shared { tasks: Some(tasks), worker: Some(worker), failure, next_ticket };
+        Ok(Self { shared: Arc::new(shared) })
     }
 
     /// Queues a write and reports the last one that failed, if any.
-    fn write(&mut self, task: Task) -> Result<(), HistoryError> {
+    fn write(&self, task: Task) -> Result<(), HistoryError> {
         self.send(task)?;
-        match self.failure.lock().ok().and_then(|mut failure| failure.take()) {
+        match self.shared.failure.lock().ok().and_then(|mut failure| failure.take()) {
             Some(error) => Err(error),
             None => Ok(()),
         }
     }
 
     fn send(&self, task: Task) -> Result<(), HistoryError> {
-        let Some(tasks) = &self.tasks else {
+        let Some(tasks) = &self.shared.tasks else {
             return Err(stopped());
         };
         tasks.send(task).map_err(|_| stopped())
@@ -80,7 +90,7 @@ impl BackgroundHistory {
     }
 }
 
-impl Drop for BackgroundHistory {
+impl Drop for Shared {
     fn drop(&mut self) {
         // Closing the queue lets the worker finish what is left; waiting for
         // it keeps the last command from being lost when the program ends.
@@ -93,8 +103,7 @@ impl Drop for BackgroundHistory {
 
 impl HistoryStore for BackgroundHistory {
     fn insert(&mut self, host: &HostKey, entry: &HistoryEntry) -> Result<i64, HistoryError> {
-        let ticket = self.next_ticket;
-        self.next_ticket += 1;
+        let ticket = self.shared.next_ticket.fetch_add(1, Ordering::Relaxed);
         self.write(Task::Insert { ticket, host: host.clone(), entry: entry.clone() })?;
         Ok(ticket)
     }
@@ -180,6 +189,22 @@ mod tests {
 
     fn entry(command: &str, started_at: i64) -> HistoryEntry {
         HistoryEntry { command: command.to_owned(), cwd: None, exit_code: None, started_at }
+    }
+
+    #[test]
+    fn copies_share_one_store_and_their_results_do_not_mix() {
+        let mut one = BackgroundHistory::start(SqliteHistory::in_memory(100).unwrap()).unwrap();
+        let mut other = one.clone();
+        let first = one.insert(&host(), &entry("make", 1)).unwrap();
+        let second = other.insert(&host(), &entry("ls", 2)).unwrap();
+        assert_ne!(first, second);
+        other.set_result(second, 3, 10).unwrap();
+        one.set_result(first, 0, 10).unwrap();
+        drop(other);
+        let recent = one.recent(&host(), 10).unwrap();
+        let seen: Vec<(&str, Option<i32>)> =
+            recent.iter().map(|entry| (entry.command.as_str(), entry.exit_code)).collect();
+        assert_eq!(seen, [("ls", Some(3)), ("make", Some(0))]);
     }
 
     #[test]

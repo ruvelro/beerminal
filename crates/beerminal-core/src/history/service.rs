@@ -17,6 +17,9 @@ pub struct HistoryService {
     list: HistoryList,
     /// Block id and storage id of the command currently running.
     running: Option<(u64, i64)>,
+    /// Hosts whose import is settled for this session: asking the store
+    /// again after every command would only make the prompt wait for it.
+    settled_imports: Vec<HostKey>,
 }
 
 impl std::fmt::Debug for HistoryService {
@@ -28,7 +31,14 @@ impl std::fmt::Debug for HistoryService {
 impl HistoryService {
     #[must_use]
     pub fn new(store: Box<dyn HistoryStore>, redact_secrets: bool) -> Self {
-        Self { store, redact_secrets, host: None, list: HistoryList::default(), running: None }
+        Self {
+            store,
+            redact_secrets,
+            host: None,
+            list: HistoryList::default(),
+            running: None,
+            settled_imports: Vec::new(),
+        }
     }
 
     pub fn set_redaction(&mut self, redact_secrets: bool) {
@@ -47,13 +57,29 @@ impl HistoryService {
     }
 
     /// Whether `host`'s shell history still has to be imported.
-    pub fn needs_import(&self, host: &HostKey) -> Result<bool, HistoryError> {
-        self.store.was_imported(host).map(|imported| !imported)
+    pub fn needs_import(&mut self, host: &HostKey) -> Result<bool, HistoryError> {
+        if self.settled_imports.contains(host) {
+            return Ok(false);
+        }
+        let imported = self.store.was_imported(host)?;
+        if imported {
+            self.settled_imports.push(host.clone());
+        }
+        Ok(!imported)
+    }
+
+    /// Gives up on importing `host`'s history until the next launch: its
+    /// file could not be read now, and nothing is recorded as imported.
+    pub fn skip_import(&mut self, host: &HostKey) {
+        if !self.settled_imports.contains(host) {
+            self.settled_imports.push(host.clone());
+        }
     }
 
     /// Imports `entries` (oldest first) as the starting history of `host`.
     pub fn import(&mut self, host: &HostKey, entries: &[HistoryEntry]) -> Result<(), HistoryError> {
         self.store.import(host, entries)?;
+        self.skip_import(host);
         // Force a reload so the imported commands show up.
         if self.host.as_ref() == Some(host) {
             self.host = None;
@@ -269,6 +295,16 @@ mod tests {
         service.enter_host(&mac).unwrap();
         assert!(!service.needs_import(&mac).unwrap());
         assert_eq!(service.list().entries()[0].command, "old one");
+    }
+
+    #[test]
+    fn a_skipped_import_is_not_asked_again_nor_recorded() {
+        let (mut service, log) = service();
+        let mac = host("mac");
+        assert!(service.needs_import(&mac).unwrap());
+        service.skip_import(&mac);
+        assert!(!service.needs_import(&mac).unwrap());
+        assert!(log.borrow().imported.is_empty(), "the next launch tries again");
     }
 
     #[test]

@@ -41,7 +41,7 @@ mod tests {
 
     #[test]
     fn only_plain_identifiers_are_accepted() {
-        assert!(is_bundle_id("local.beerminal"));
+        assert!(is_bundle_id("net.ruvelro.beerminal"));
         assert!(is_bundle_id("com.example.my-app2"));
         for bad in ["", "-g", "a b", "a;rm", "../x", "NSGlobalDomain x"] {
             assert!(!is_bundle_id(bad), "{bad:?}");

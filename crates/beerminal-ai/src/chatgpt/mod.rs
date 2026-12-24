@@ -134,10 +134,10 @@ impl ChatGpt {
             .as_str()
             .ok_or_else(|| AiError::InvalidReply("ChatGPT no devolvió un ID token".to_owned()))?;
         let discovery = discovery()?;
-        let keys = get_json(discovery["jwks_uri"].as_str().unwrap_or_default(), &[])?;
-        let issuer = discovery["issuer"].as_str().unwrap_or(ISSUER);
+        let keys = get_json(issuer_endpoint(&discovery, "jwks_uri")?, &[])?;
+        // The issuer is the one this program knows, not the one the document names.
         let expected =
-            id_token::Expected { issuer, client_id: &client_id, nonce: &nonce, now: now() };
+            id_token::Expected { issuer: ISSUER, client_id: &client_id, nonce: &nonce, now: now() };
         let identity = id_token::validate(id_token, &keys.body, &expected)?;
 
         let _guard = self.locked();
@@ -389,10 +389,23 @@ fn discovery() -> Result<Value, AiError> {
     }
 }
 
+/// The address `name` of the OpenID configuration, only if it is one of
+/// the issuer's own over HTTPS: keys and tokens go nowhere else, whatever
+/// the document says.
+fn issuer_endpoint<'a>(discovery: &'a Value, name: &str) -> Result<&'a str, AiError> {
+    discovery[name].as_str().filter(|address| is_issuer_address(address)).ok_or_else(|| {
+        AiError::InvalidReply(format!("la configuración de ChatGPT no trae un {name} válido"))
+    })
+}
+
+fn is_issuer_address(address: &str) -> bool {
+    address.strip_prefix(ISSUER).is_some_and(|rest| rest.starts_with('/'))
+}
+
 /// Asks OpenAI to revoke the refresh token; whether it confirmed.
 fn revoke(token: &str, client_id: &str) -> bool {
     let Ok(discovery) = discovery() else { return false };
-    let Some(endpoint) = discovery["revocation_endpoint"].as_str() else { return false };
+    let Ok(endpoint) = issuer_endpoint(&discovery, "revocation_endpoint") else { return false };
     let fields = [("token", token), ("token_type_hint", "refresh_token"), ("client_id", client_id)];
     post_form(endpoint, &fields).is_ok_and(|response| response.status == 200)
 }

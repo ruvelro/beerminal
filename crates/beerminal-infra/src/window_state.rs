@@ -59,11 +59,12 @@ impl WindowStateStore for FileWindowState {
         let mut lines = Vec::new();
         for tab in tabs {
             let start = lines.len();
-            if !write_tree(tab, &mut lines) {
+            // A tab is kept whole or not at all: half a tree of panes would
+            // come back as loose tabs.
+            if !write_tree(tab, &mut lines) || lines.len() > MAX_LINES {
                 lines.truncate(start);
             }
         }
-        lines.truncate(MAX_LINES);
         // Losing the state only means starting with one tab next time.
         let _ = self.write(&(lines.join("\n") + "\n"));
     }

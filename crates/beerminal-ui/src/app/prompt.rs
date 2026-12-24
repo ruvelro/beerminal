@@ -20,8 +20,8 @@ use beerminal_core::shell::{ShellContext, ShellEvent, ShellScope};
 use super::prompt_keys::unix_now;
 use super::prompt_offer::Offer;
 
-/// Largest shell history file that will be imported.
-const MAX_IMPORT_BYTES: u64 = 32 * 1024 * 1024;
+/// How much of the end of the shell's history file is read to import it.
+const MAX_IMPORT_BYTES: u64 = 8 * 1024 * 1024;
 /// How many of its newest commands are imported.
 const MAX_IMPORTED_COMMANDS: usize = 5_000;
 
@@ -266,17 +266,21 @@ impl PromptController {
     fn load_history(&mut self, host: &HostKey, context: &ShellContext) -> Result<(), HistoryError> {
         // Only this machine's shell has a history file that can be read here.
         if !host.remote && self.history.needs_import(host)? {
-            let bytes = context
-                .history_file
-                .as_deref()
-                .and_then(|path| self.files.read(Path::new(path), MAX_IMPORT_BYTES))
-                .unwrap_or_default();
-            let entries = entries_to_import(
-                parse_zsh_history(&bytes),
-                self.history.redacts(),
-                MAX_IMPORTED_COMMANDS,
-            );
-            self.history.import(host, &entries)?;
+            let file = context.history_file.as_deref().map(Path::new);
+            match file.map(|path| self.files.read_tail(path, MAX_IMPORT_BYTES)) {
+                // Not read this time (missing, or the disk did not answer):
+                // nothing is recorded, so the next launch tries again.
+                Some(None) => self.history.skip_import(host),
+                read => {
+                    let bytes = read.flatten().unwrap_or_default();
+                    let entries = entries_to_import(
+                        parse_zsh_history(&bytes),
+                        self.history.redacts(),
+                        MAX_IMPORTED_COMMANDS,
+                    );
+                    self.history.import(host, &entries)?;
+                }
+            }
         }
         self.history.enter_host(host)
     }

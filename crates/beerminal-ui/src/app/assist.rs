@@ -11,8 +11,8 @@ use std::time::Instant;
 
 use beerminal_core::block::Block;
 use beerminal_core::diagnosis::{
-    destructive_reason, fails_by_design, git_branch, plan_patch, Diagnosis, ErrorContext,
-    PatchPlan, ProposedAction, SYSTEM_PROMPT,
+    destructive_reason, fails_by_design, git_branch, plan_patch, sensitive_file_reason, Diagnosis,
+    ErrorContext, PatchPlan, ProposedAction, SYSTEM_PROMPT,
 };
 use beerminal_core::keys::KeyPress;
 use beerminal_core::ports::{AiError, AiProvider, AiRequest, FileSystem, PatchWriter};
@@ -220,7 +220,8 @@ impl Assistant {
             }
             Some(ProposedAction::Patch(patch)) => {
                 let plan = plan_patch(patch, self.cwd.as_deref(), files);
-                (Some(plan.map_err(|error| text::patch_refused(&error))), None)
+                let warning = plan.as_ref().ok().and_then(|plan| sensitive_file_reason(&plan.path));
+                (Some(plan.map_err(|error| text::patch_refused(&error))), warning)
             }
             None => (None, None),
         };

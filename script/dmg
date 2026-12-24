@@ -13,25 +13,45 @@ cd "$(dirname "$0")/.."
 script/bundle
 
 version="$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)"
+app="target/Beerminal.app"
 dmg="target/Beerminal-$version.dmg"
+identity="${BEERMINAL_SIGN_IDENTITY:-}"
+profile="${BEERMINAL_NOTARY_PROFILE:-}"
+
+if [ -n "$profile" ] && [ -z "$identity" ]; then
+    echo "error: notarizing needs BEERMINAL_SIGN_IDENTITY (a Developer ID Application)" >&2
+    exit 1
+fi
+
 staging="$(mktemp -d)"
 trap 'rm -rf "$staging"' EXIT
 
-cp -R target/Beerminal.app "$staging/Beerminal.app"
+# Notarized on its own first, so that the ticket can be stapled to the
+# application itself: once copied out of the image it still opens on a Mac
+# that cannot ask Apple.
+if [ -n "$profile" ]; then
+    ditto -c -k --keepParent "$app" "$staging/Beerminal.zip"
+    xcrun notarytool submit "$staging/Beerminal.zip" --keychain-profile "$profile" --wait
+    xcrun stapler staple "$app"
+    rm "$staging/Beerminal.zip"
+fi
+
+cp -R "$app" "$staging/Beerminal.app"
 ln -s /Applications "$staging/Applications"
 
 rm -f "$dmg"
 hdiutil create -quiet -volname "Beerminal $version" -srcfolder "$staging" \
     -fs HFS+ -format UDZO "$dmg"
 
-identity="${BEERMINAL_SIGN_IDENTITY:-}"
-profile="${BEERMINAL_NOTARY_PROFILE:-}"
 if [ -n "$identity" ]; then
     codesign --force --timestamp --sign "$identity" "$dmg"
 fi
 if [ -n "$profile" ]; then
     xcrun notarytool submit "$dmg" --keychain-profile "$profile" --wait
     xcrun stapler staple "$dmg"
+    # What Gatekeeper will say on another Mac.
+    spctl --assess --type execute --verbose=2 "$app"
+    spctl --assess --type open --context context:primary-signature --verbose=2 "$dmg"
 fi
 
 shasum -a 256 "$dmg" | sed "s|target/||" > "$dmg.sha256"

@@ -14,6 +14,9 @@ const SENSITIVE_WORDS: &[&str] = &[
     "auth",
     "authorization",
     "sshpass",
+    // What makes a presigned address work (`X-Amz-Signature`, `sig`).
+    "signature",
+    "sig",
 ];
 
 /// Endings that make a longer word sensitive (`PGPASSWORD`, `accessToken`).
@@ -52,6 +55,8 @@ mod tests {
             "STRIPE_KEY",
             "Authorization",
             "SSHPASS",
+            "X-Amz-Signature",
+            "sig",
         ] {
             assert!(is_sensitive(name), "{name}");
         }

@@ -166,13 +166,18 @@ impl LineEditor {
     }
 
     fn remember(&mut self) {
-        if self.undo.last() != Some(&self.buffer) {
-            self.undo.push(self.buffer.clone());
+        self.push_undo(self.buffer.clone());
+        self.redo.clear();
+    }
+
+    /// Keeps `step` to go back to, forgetting the oldest beyond the limit.
+    fn push_undo(&mut self, step: LineBuffer) {
+        if self.undo.last() != Some(&step) {
+            self.undo.push(step);
             if self.undo.len() > MAX_UNDO_STEPS {
                 self.undo.remove(0);
             }
         }
-        self.redo.clear();
     }
 
     /// Runs a modifying operation, recording an undo step if it changed anything.
@@ -181,9 +186,7 @@ impl LineEditor {
         if !operation(&mut self.buffer) {
             return EditorOutcome::Unchanged;
         }
-        if self.undo.last() != Some(&before) {
-            self.undo.push(before);
-        }
+        self.push_undo(before);
         self.redo.clear();
         self.edited()
     }

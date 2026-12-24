@@ -11,8 +11,10 @@ impl Running {
     /// Reopens the tabs that were open last time, after the first one.
     pub(super) fn restore_tabs(&mut self, tabs: Vec<SavedTab>) -> Result<(), UiError> {
         for tab in tabs {
-            self.open_tab(Some(tab.first_leaf().clone()))?;
-            self.restore_panes(&tab)?;
+            // A tab that cannot be reopened is left out: the rest still are.
+            if self.open_tab(Some(tab.first_leaf().clone())).is_ok() {
+                let _ = self.restore_panes(&tab);
+            }
         }
         self.select_tab(0)
     }

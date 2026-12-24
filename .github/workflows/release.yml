@@ -17,7 +17,7 @@ jobs:
       CARGO_TERM_COLOR: always
       BEERMINAL_UNIVERSAL: "1"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Rust toolchain
         run: |
@@ -32,6 +32,10 @@ jobs:
         run: |
           version="$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)"
           test "$TAG" = "v$version"
+
+      # Nothing is published that does not pass its own tests.
+      - name: Tests
+        run: cargo test --workspace
 
       - name: Disk image
         run: script/dmg

@@ -2,19 +2,21 @@
 
 #![forbid(unsafe_code)]
 
+use std::cell::OnceCell;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Instant;
 
+use beerminal_core::config::Config;
 use beerminal_core::ports::{
     HistoryStore, NoHistory, NoRemoteHosts, NoWindowState, RemoteHostStore, TerminalSession,
     WindowStateStore,
 };
 use beerminal_infra::{
-    enable_key_repeat, install_files, starship_without, BackedUpWriter, BackgroundHistory,
-    BoundedFileSystem, ConfigPaths, DataPaths, FileSettings, FileWindowState, KeychainSecrets,
-    LocalFileSystem, SqliteHistory, SystemClipboard, SystemNotifier, SystemOpener,
+    enable_key_repeat, install_files, is_executable_file, starship_without, BackedUpWriter,
+    BackgroundHistory, BoundedFileSystem, ConfigPaths, DataPaths, FileSettings, FileWindowState,
+    KeychainSecrets, LocalFileSystem, SqliteHistory, SystemClipboard, SystemNotifier, SystemOpener,
 };
 use beerminal_term::{
     integration_files, BlockSpacing, IntegrationPaths, PtySession, SessionOptions, ShellCommand,
@@ -33,7 +35,9 @@ fn main() -> ExitCode {
         enable_key_repeat(&bundle_id);
     }
     let home = std::env::var_os("HOME").map(PathBuf::from);
-    let login_shell = std::env::var("SHELL").ok();
+    // A login shell that is gone (uninstalled, say) must not keep the window from opening.
+    let login_shell =
+        std::env::var("SHELL").ok().filter(|shell| is_executable_file(Path::new(shell)));
     let config_paths = config_paths(home.as_deref());
 
     let integration = install_integration(home.as_deref());
@@ -134,27 +138,35 @@ impl StarshipPaths {
 }
 
 /// Opens the history database; without it the terminal works, with a
-/// history that lasts only for the session, or none at all.
+/// history that lasts only for the session, or none at all. It is opened
+/// with the first tab and shared by all: one connection and one thread,
+/// however many tabs and panes there are.
 fn history_factory(home: Option<&Path>) -> HistoryFactory {
     let database = home.map(|home| DataPaths::under_home(home).history_db);
+    let shared: OnceCell<Option<BackgroundHistory>> = OnceCell::new();
     Box::new(move |config| {
-        let limit = config.history_entries;
-        let opened = match &database {
-            Some(path) => SqliteHistory::open(path, limit),
-            None => SqliteHistory::in_memory(limit),
-        };
-        match opened.or_else(|error| {
-            eprintln!("beerminal: history will not be saved: {error}");
-            SqliteHistory::in_memory(limit)
-        }) {
-            // Each command is stored as it runs: off the thread that draws.
-            Ok(store) => match BackgroundHistory::start(store) {
-                Ok(background) => Box::new(background) as Box<dyn HistoryStore>,
-                Err(_) => Box::new(NoHistory),
-            },
-            Err(_) => Box::new(NoHistory),
+        let opened = shared.get_or_init(|| open_history(database.as_deref(), config));
+        match opened {
+            Some(history) => Box::new(history.clone()) as Box<dyn HistoryStore>,
+            None => Box::new(NoHistory),
         }
     })
+}
+
+fn open_history(database: Option<&Path>, config: &Config) -> Option<BackgroundHistory> {
+    let limit = config.history_entries;
+    let opened = match database {
+        Some(path) => SqliteHistory::open(path, limit),
+        None => SqliteHistory::in_memory(limit),
+    };
+    let store = opened
+        .or_else(|error| {
+            eprintln!("beerminal: history will not be saved: {error}");
+            SqliteHistory::in_memory(limit)
+        })
+        .ok()?;
+    // Each command is stored as it runs: off the thread that draws.
+    BackgroundHistory::start(store).ok()
 }
 
 /// Where copies of files replaced by accepted patches are kept.

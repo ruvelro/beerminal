@@ -29,6 +29,7 @@ mod window_state;
 pub use background_history::BackgroundHistory;
 pub use bounded_files::BoundedFileSystem;
 pub use clipboard::SystemClipboard;
+pub use config_file::is_executable_file;
 pub use files::LocalFileSystem;
 pub use keychain::KeychainSecrets;
 pub use macos_defaults::enable_key_repeat;

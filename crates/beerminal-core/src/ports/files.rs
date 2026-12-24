@@ -17,6 +17,13 @@ pub trait FileSystem {
     /// is larger than `max_bytes`.
     fn read(&self, path: &Path, max_bytes: u64) -> Option<Vec<u8>>;
 
+    /// The last `max_bytes` of the file at `path` (all of it if it is
+    /// smaller), starting at the beginning of a line; `None` if it cannot be
+    /// read. The default only knows how to read whole files.
+    fn read_tail(&self, path: &Path, max_bytes: u64) -> Option<Vec<u8>> {
+        self.read(path, max_bytes)
+    }
+
     /// Up to `limit` entries of the directory at `path`, or `None` if it
     /// cannot be listed. Symbolic links to directories count as directories.
     fn list_dir(&self, path: &Path, limit: usize) -> Option<Vec<DirEntry>>;

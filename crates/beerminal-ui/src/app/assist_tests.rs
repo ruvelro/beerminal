@@ -251,6 +251,19 @@ fn a_change_outside_the_project_cannot_be_applied() {
 }
 
 #[test]
+fn a_change_to_a_file_that_runs_by_itself_carries_a_warning() {
+    let mut fixture = Fixture::new("sensitive");
+    fs::write(fixture.root.join("proyecto/.envrc"), "export A=1\n").unwrap();
+    let (_request, generation) = fixture.ask("direnv allow", "error");
+    fixture.answer(generation, "patch", "", ".envrc", "A=1", "A=2");
+    assert!(fixture.panel().contains("⚠"), "{}", fixture.panel());
+
+    let (_request, generation) = fixture.ask("python main.py", "SyntaxError");
+    fixture.answer(generation, "patch", "", "main.py", "print('hola'", "print('hola')");
+    assert!(!fixture.panel().contains("⚠"), "{}", fixture.panel());
+}
+
+#[test]
 fn a_file_edited_meanwhile_is_not_overwritten() {
     let mut fixture = Fixture::new("stale");
     let (_request, generation) = fixture.ask("python main.py", "SyntaxError");

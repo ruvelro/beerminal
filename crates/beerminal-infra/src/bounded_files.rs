@@ -99,6 +99,11 @@ impl FileSystem for BoundedFileSystem {
         self.ask(PATIENT, move |files| files.read(&path, max_bytes)).flatten()
     }
 
+    fn read_tail(&self, path: &Path, max_bytes: u64) -> Option<Vec<u8>> {
+        let path = path.to_owned();
+        self.ask(PATIENT, move |files| files.read_tail(&path, max_bytes)).flatten()
+    }
+
     fn list_dir(&self, path: &Path, limit: usize) -> Option<Vec<DirEntry>> {
         let path = path.to_owned();
         self.ask(QUICK, move |files| files.list_dir(&path, limit)).flatten()

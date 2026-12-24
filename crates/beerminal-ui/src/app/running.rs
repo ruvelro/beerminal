@@ -308,6 +308,11 @@ impl Running {
     pub(crate) fn occlusion_changed(&mut self, occluded: bool) {
         self.occluded = occluded;
         if !occluded {
+            // Changes were not acknowledged while covered: listen again.
+            let group = self.tab.group;
+            for pane in self.all_tabs().filter(|pane| pane.group == group) {
+                pane.content_seen();
+            }
             self.request_redraw();
         }
     }

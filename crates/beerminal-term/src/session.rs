@@ -41,7 +41,18 @@ pub struct PtySession {
     input: Sender<Vec<u8>>,
     listener: SessionListener,
     /// Dropping the PTY hangs up the shell, which ends the I/O threads.
-    pty: Mutex<Pty>,
+    /// `None` only once the session is being dropped.
+    pty: Mutex<Option<Pty>>,
+}
+
+impl Drop for PtySession {
+    /// Hanging up waits for the shell to end, and a shell may take its time
+    /// (or ignore the hang-up): that wait must not be the window's.
+    fn drop(&mut self) {
+        let pty = self.pty.lock().unwrap_or_else(PoisonError::into_inner).take();
+        // If no thread can be started, the PTY is dropped right here.
+        let _ = std::thread::Builder::new().name("pty-close".to_owned()).spawn(move || drop(pty));
+    }
 }
 
 impl std::fmt::Debug for PtySession {
@@ -83,7 +94,7 @@ impl PtySession {
         spawn_thread("pty-reader", move || run_reader(reader, reader_emulator, sink))?;
         spawn_thread("pty-writer", move || run_writer(writer, input_queue))?;
 
-        Ok(Self { emulator, input, listener, pty: Mutex::new(pty) })
+        Ok(Self { emulator, input, listener, pty: Mutex::new(Some(pty)) })
     }
 
     /// The most recent command block reported by the shell integration.
@@ -100,7 +111,9 @@ impl TerminalSession for PtySession {
 
     fn resize(&self, size: GridSize, cell: CellPixels) -> Result<(), SessionError> {
         self.emulator.lock().resize(size);
-        self.pty.lock().unwrap_or_else(PoisonError::into_inner).on_resize(window_size(size, cell));
+        if let Some(pty) = self.pty.lock().unwrap_or_else(PoisonError::into_inner).as_mut() {
+            pty.on_resize(window_size(size, cell));
+        }
         Ok(())
     }
 
