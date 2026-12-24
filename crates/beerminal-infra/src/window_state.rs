@@ -1,6 +1,7 @@
 //! The open tabs and their panes, kept in a small text file between launches.
 
 use crate::atomic_write::{write_atomically, Access};
+use std::cell::RefCell;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -22,15 +23,18 @@ const STACKED: char = '-';
 /// whose first half takes 500 thousandths (`[-` if stacked), then each
 /// half, which is a directory or another split. Directories whose name has
 /// a line break cannot be represented, and are left out with their tab.
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub struct FileWindowState {
     path: PathBuf,
+    /// What the file holds, as last written by this program: saving the
+    /// same tabs again (after every command, say) does not touch the disk.
+    written: RefCell<Option<String>>,
 }
 
 impl FileWindowState {
     #[must_use]
     pub fn new(path: PathBuf) -> Self {
-        Self { path }
+        Self { path, written: RefCell::new(None) }
     }
 
     fn write(&self, content: &str) -> std::io::Result<()> {
@@ -65,8 +69,14 @@ impl WindowStateStore for FileWindowState {
                 lines.truncate(start);
             }
         }
+        let content = lines.join("\n") + "\n";
+        if self.written.borrow().as_deref() == Some(content.as_str()) {
+            return;
+        }
         // Losing the state only means starting with one tab next time.
-        let _ = self.write(&(lines.join("\n") + "\n"));
+        if self.write(&content).is_ok() {
+            *self.written.borrow_mut() = Some(content);
+        }
     }
 }
 
@@ -145,6 +155,20 @@ mod tests {
 
         fs::write(dir.join("sub").join("window"), "relativa\n\n/abs\n").unwrap();
         assert_eq!(store.load(), [single("/abs")]);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn saving_the_same_tabs_again_does_not_touch_the_file() {
+        let dir = scratch("unchanged");
+        let store = FileWindowState::new(dir.join("window"));
+        store.save(&[single("/tmp")]);
+        // Something else wrote it meanwhile: only a real change overwrites it.
+        fs::write(dir.join("window"), "/otro\n").unwrap();
+        store.save(&[single("/tmp")]);
+        assert_eq!(store.load(), [single("/otro")], "nothing was written");
+        store.save(&[single("/tmp"), single("/var")]);
+        assert_eq!(store.load(), [single("/tmp"), single("/var")]);
         let _ = fs::remove_dir_all(&dir);
     }
 

@@ -339,7 +339,8 @@ Cuando un comando falla aparece `✗ código N · ⌘I: explicar con IA`. Al pul
   pestaña, se marca con `•`.
 - Los comandos largos avisan con una notificación de macOS al terminar si la ventana no tiene el
   foco o estás en otra pestaña.
-- Al salir se recuerdan las pestañas y sus directorios (no las conexiones SSH).
+- Se recuerdan las pestañas y sus directorios (no las conexiones SSH), según cambian: también
+  si la aplicación se cierra a la fuerza.
 
 ## Diagnóstico
 

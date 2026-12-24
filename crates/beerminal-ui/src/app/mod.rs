@@ -9,6 +9,7 @@ mod autoscroll;
 mod find;
 mod hover;
 mod keyboard;
+mod lineup;
 mod lookup;
 mod messages;
 mod mouse;

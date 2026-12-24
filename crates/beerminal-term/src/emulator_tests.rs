@@ -1,8 +1,11 @@
 //! Tests of `emulator`.
 
+use super::view::visible_point;
 use super::*;
 use beerminal_core::ports::FindDirection;
 use beerminal_core::ports::{EventSink, SessionEvent};
+use beerminal_core::screen::{GridPoint, ScreenSnapshot};
+use beerminal_core::shell::{ShellEvent, ShellScope};
 use beerminal_core::theme::Palette;
 use std::sync::{Arc, Mutex};
 

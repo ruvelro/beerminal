@@ -29,13 +29,12 @@ impl Running {
 
     /// Every tab, in no particular order.
     pub(super) fn all_tabs(&mut self) -> impl Iterator<Item = &mut Tab> {
-        std::iter::once(&mut self.tab).chain(self.others.iter_mut())
+        std::iter::once(&mut self.tab).chain(self.lineup.others_mut().iter_mut())
     }
 
     /// Every terminal, left to right: the panes of a tab are together.
     pub(super) fn ordered_tabs(&self) -> impl Iterator<Item = &Tab> {
-        let (before, after) = self.others.split_at(self.position.min(self.others.len()));
-        before.iter().chain(std::iter::once(&self.tab)).chain(after)
+        self.lineup.in_order(&self.tab)
     }
 
     pub(super) fn tab_labels(&self) -> Vec<TabLabel> {
@@ -93,9 +92,7 @@ impl Running {
 
     /// Puts `tab` right after the current terminal and gives it the keyboard.
     pub(super) fn show_new(&mut self, tab: Tab) -> Result<(), UiError> {
-        let previous = std::mem::replace(&mut self.tab, tab);
-        self.others.insert(self.position.min(self.others.len()), previous);
-        self.position += 1;
+        self.lineup.add_after(&mut self.tab, tab);
         self.tab_shown()
     }
 
@@ -120,14 +117,9 @@ impl Running {
     /// Gives the keyboard to the terminal at `index`, counting all of them
     /// from the left. Unknown ones are ignored.
     pub(super) fn focus_at(&mut self, index: usize) -> Result<(), UiError> {
-        if index == self.position || index > self.others.len() {
+        if !self.lineup.show(&mut self.tab, index) {
             return Ok(());
         }
-        let (source, slot) = switch_slots(self.position, index);
-        let chosen = self.others.remove(source);
-        let previous = std::mem::replace(&mut self.tab, chosen);
-        self.others.insert(slot.min(self.others.len()), previous);
-        self.position = index;
         self.tab_shown()
     }
 
@@ -142,23 +134,18 @@ impl Running {
     /// Removes the tab `id` (its shell ended, or the user dismissed it).
     /// Returns `true` when it was the last one and the window must close.
     pub(super) fn close_tab(&mut self, id: TabId) -> Result<bool, UiError> {
-        if self.tab.id == id {
-            if self.others.is_empty() {
-                return Ok(true);
-            }
-            let next = self.successor();
-            let closed = std::mem::replace(&mut self.tab, self.others.remove(next));
-            self.position = next;
-            self.pane_closed(closed.group, closed.id);
-        } else if let Some(index) = self.others.iter().position(|tab| tab.id == id) {
-            let closed = self.others.remove(index);
-            self.pane_closed(closed.group, closed.id);
-            if index < self.position {
-                self.position -= 1;
+        let closed = if self.tab.id == id {
+            match self.lineup.close_shown(&mut self.tab, |tab| tab.group) {
+                Some(closed) => closed,
+                None => return Ok(true),
             }
         } else {
-            return Ok(false);
-        }
+            match self.lineup.close_other(|tab| tab.id == id) {
+                Some(closed) => closed,
+                None => return Ok(false),
+            }
+        };
+        self.pane_closed(closed.group, closed.id);
         self.tab_shown()?;
         Ok(false)
     }
@@ -166,7 +153,7 @@ impl Running {
     /// Closes the tab `id` because the user asked to. The window never
     /// closes this way: closing the only tab leaves a fresh one in its place.
     pub(super) fn dismiss_tab(&mut self, id: TabId) -> Result<(), UiError> {
-        if self.tab.id == id && self.others.is_empty() {
+        if self.tab.id == id && self.lineup.is_alone() {
             self.open_tab(None)?;
         }
         self.close_tab(id).map(drop)
@@ -200,13 +187,6 @@ impl Running {
         Ok(())
     }
 
-    /// The place among the others of the terminal that follows the current
-    /// one when it closes.
-    fn successor(&self) -> usize {
-        let groups: Vec<TabGroup> = self.others.iter().map(|tab| tab.group).collect();
-        successor_of(self.tab.group, self.position, &groups)
-    }
-
     /// The visible tab or the set of tabs changed: adjust the window to it.
     pub(super) fn tab_shown(&mut self) -> Result<(), UiError> {
         self.focus_clock += 1;
@@ -220,7 +200,11 @@ impl Running {
         self.renderer.invalidate();
         self.show_title();
         // The bar appearing or disappearing changes the room for the terminal.
-        self.fit_grid()
+        self.fit_grid()?;
+        // Remembered as they change, not only on a clean exit: a crash or a
+        // forced quit must not lose the tabs.
+        self.save_state();
+        Ok(())
     }
 
     pub(super) fn show_title(&self) {
@@ -293,25 +277,19 @@ impl Running {
         if self.tab.id == id {
             return action(self);
         }
-        let Some(index) = self.others.iter().position(|tab| tab.id == id) else {
+        let Some(lent) = self.lineup.lend(&mut self.tab, |tab| tab.id == id) else {
             return Ok(());
         };
-        self.swap_with(index);
         let result = action(self);
-        self.swap_with(index);
+        self.lineup.take_back(&mut self.tab, lent);
         result
-    }
-
-    fn swap_with(&mut self, index: usize) {
-        if let Some(other) = self.others.get_mut(index) {
-            std::mem::swap(&mut self.tab, other);
-        }
     }
 
     fn call_attention(&mut self, id: TabId) {
         // What happens in a pane of the tab being looked at is already seen.
         let group = self.tab.group;
-        let hidden = self.others.iter_mut().find(|tab| tab.id == id && tab.group != group);
+        let hidden =
+            self.lineup.others_mut().iter_mut().find(|tab| tab.id == id && tab.group != group);
         if let Some(tab) = hidden {
             tab.attention = true;
             self.request_redraw();
@@ -321,36 +299,9 @@ impl Running {
     /// A title or a directory changed: refresh the window title and the bar.
     pub(super) fn titles_changed(&mut self) {
         self.show_title();
+        self.save_state();
         if self.bar_visible() {
             self.request_redraw();
         }
     }
 }
-
-/// Which of the `others` takes the place of a closed terminal that was at
-/// `position` among all: another pane of its tab if there is one, else the
-/// tab to the right, and the one to the left after the last.
-fn successor_of(group: TabGroup, position: usize, others: &[TabGroup]) -> usize {
-    let right = position.min(others.len().saturating_sub(1));
-    let left = position.saturating_sub(1);
-    if others.get(right) != Some(&group) && others.get(left) == Some(&group) {
-        left
-    } else {
-        right
-    }
-}
-
-/// Where things move when the tab at `index` replaces the one at `position`
-/// (both counted over all tabs, and different): the place of the chosen tab
-/// among the others, and where the replaced one goes once that is removed.
-fn switch_slots(position: usize, index: usize) -> (usize, usize) {
-    if index < position {
-        (index, position - 1)
-    } else {
-        (index - 1, position)
-    }
-}
-
-#[cfg(test)]
-#[path = "tabs_tests.rs"]
-mod tests;

@@ -13,6 +13,8 @@
 # programs you run do not inherit it.
 __beerminal_nonce=$BEERMINAL_NONCE
 unset BEERMINAL_NONCE BEERMINAL_BASH_INTEGRATION
+# The "prompt drawn" mark, as the bytes the terminal reads.
+__beerminal_prompt_end=$'\033]7717;'"$__beerminal_nonce"$';prompt-end\007'
 __beerminal_running=
 __beerminal_at_prompt=
 __beerminal_last_history=
@@ -113,7 +115,11 @@ __beerminal_precmd() {
 # (prompt tools may have rebuilt PS1) and arms the command detector.
 __beerminal_prompt_done() {
     local exit_code=$?
-    local marker='\[\033]7717;'"$__beerminal_nonce"';prompt-end\007\]'
+    # PS1 only names the variable that holds the mark: a PS1 that is exported
+    # takes no nonce with it to the programs you run. Without promptvars a
+    # prompt cannot name variables, and the mark goes in it as it is.
+    local marker='\[${__beerminal_prompt_end}\]'
+    shopt -q promptvars || marker='\[\033]7717;'"$__beerminal_nonce"';prompt-end\007\]'
     PS1=${PS1//"$marker"/}$marker
     __beerminal_at_prompt=1
     return $exit_code
