@@ -289,7 +289,7 @@ solo apuntan hacia dentro.
 |---|---|---|
 | `beerminal-core` | Dominio: bloques, sesiones, historial, editor de línea, resaltado, motor de completado, redacción, temas, propuestas de IA y su validación. Define los puertos. Sin E/S. | Ninguna relevante (`thiserror`, `serde`) |
 | `beerminal-term` | PTY, emulación (`alacritty_terminal`), filtro de marcas de integración, scripts de shell | `alacritty_terminal` |
-| `beerminal-infra` | SQLite, sistema de archivos, configuración, portapapeles, llavero (con `/usr/bin/security`) | `rusqlite`, `toml`, `arboard` |
+| `beerminal-infra` | SQLite, sistema de archivos, configuración, portapapeles, llavero | `rusqlite`, `toml`, `arboard`, `security-framework` |
 | `beerminal-ai` | Clientes HTTP de los proveedores e inicios de sesión (PKCE, ID token) | `ureq` (con rustls), `serde_json`, `ring`, `base64` |
 | `beerminal-ui` | Ventana, renderizado, entrada de teclado y ratón, menús | `winit`, `wgpu`, `glyphon` |
 | `beerminal` | Punto de entrada: construye los adaptadores y los inyecta | — |
@@ -363,7 +363,8 @@ despierta solo cuando hay algo que dibujar.
 | Fuga de secretos a la IA | Redacción obligatoria, vista previa del envío, consentimiento inicial, límite de tamaño |
 | Respuesta de la IA manipulada por la salida del terminal | La respuesta es dato no fiable: esquema estricto, ninguna acción sin confirmación, aviso en comandos destructivos y en parches a archivos que se ejecutan solos (arranque de la shell, `.git/`, `.ssh/`, `.envrc`…) |
 | Parche que escribe fuera del proyecto | Canonización de ruta, confinamiento al directorio actual, comprobación de hash, escritura atómica y copia de seguridad |
-| Claves de API en disco | Se guardan en el llavero de macOS; nunca en el archivo de configuración ni en logs. Solo se escriben cuando el usuario las teclea en el panel de ajustes |
+| Claves de API en disco | Se guardan en el llavero de macOS; nunca en el archivo de configuración ni en logs. Solo se escriben cuando el usuario las teclea en el panel de ajustes. En la aplicación firmada son ítems ligados a su firma: macOS pregunta antes de dárselos a otro programa |
+| Servidor que se hace pasar por otro | El historial de una shell remota se guarda por el destino que el usuario tecleó, no por el nombre que la shell dice tener |
 | Historial legible por terceros | Base de datos con permisos `0600` en directorio `0700`; redacción opcional al guardar; comandos con espacio inicial no se guardan |
 | Contraseñas capturadas | El modo directo nunca registra teclas; solo se guarda lo enviado desde el modo editor |
 | Integración remota no deseada | Consentimiento por host. El script no deja nada en el servidor, salvo con zsh: un directorio temporal privado con su `.zshenv`, sin el nonce, que el propio zsh borra al leerlo |
@@ -375,12 +376,9 @@ Los logs nunca contienen comandos, salida ni claves; solo eventos y errores inte
 
 ### Límites conocidos
 
-- **Llavero:** las claves se guardan y se leen con `/usr/bin/security`, de modo que el ítem no
-  queda ligado a la firma de Beerminal: otro programa del mismo usuario puede pedirlo con esa
-  misma herramienta. Ligarlo a la firma exige usar Security.framework directamente (pendiente).
-- **Historial remoto:** se guarda bajo el usuario y el host que declara la shell remota. Un
-  servidor integrado podría declarar los de otro y mezclar su historial con el de aquel
-  (pendiente: incluir en la clave el destino que el usuario tecleó).
+- **Llavero sin firma:** una compilación sin identidad de firma guarda las claves con
+  `/usr/bin/security`, y otro programa del mismo usuario puede pedirlas con esa herramienta. La
+  aplicación firmada no (ver la tabla).
 - **Nonce:** con bash va dentro de `PS1`; si el usuario exporta `PS1`, los procesos hijos lo
   heredan. El de una sesión remota viaja en los argumentos de `ssh`, visibles con `ps` en la
   máquina local mientras dura la conexión. En ambos casos hace falta además poder escribir en la
@@ -485,10 +483,15 @@ Cada hito termina con algo usable y con las mediciones del apartado 2 repetidas.
   de «sin escribir nada en el servidor»). Cualquier otra shell arranca normal, sin integración.
 - **Consentimiento (M5):** `ssh.integration = "ask"` (por defecto) pregunta la primera vez por
   destino y recuerda la respuesta en la base de datos; `"always"` y `"never"` no preguntan.
-- **Historial por servidor (M5):** la clave es usuario, host y si la shell es remota. Es el
-  terminal, no la shell, quien marca un contexto como remoto, de modo que un servidor que diga
-  llamarse como tu Mac no puede escribir en tu historial local. La base de datos existente se
-  migra sola (todo lo anterior se considera local).
+- **Historial por servidor (M5):** la clave es usuario, máquina y si la shell es remota. Es el
+  terminal, no la shell, quien marca un contexto como remoto, y la máquina de una shell remota
+  es el destino que tecleaste en `ssh` (`web`, `ana@web`, un alias), no el nombre que ella dice
+  tener: un servidor no puede escribir en tu historial local ni en el de otro servidor. El
+  usuario sí es el que declara, para que `root` tras un `sudo -i` tenga el suyo. El mismo
+  servidor alcanzado con dos nombres tiene dos historiales. La base de datos lleva su versión
+  en `user_version` y se migra sola: lo anterior a las shells remotas se considera local, y el
+  historial remoto guardado bajo nombres declarados se borra una vez (el de cada servidor se
+  vuelve a importar de su propio archivo al entrar).
 - **Archivos remotos (M5):** el terminal pregunta a la shell remota tecleándole una secuencia de
   teclas (`ESC [ 7717 ~`) seguida de `id;ls|cat;ruta` y un separador; la shell responde con una
   marca autenticada. La ruta se codifica para que no pueda contener separadores ni caracteres de
@@ -801,6 +804,10 @@ Cada hito termina con algo usable y con las mediciones del apartado 2 repetidas.
     `auth.openai.com`; `ant` tiene 30 s para dar el token.
   - *Redacción:* contraseñas de `zip`, `unzip` y `7z`, firmas de direcciones prefirmadas y
     tokens de Google OAuth, Shopify, DigitalOcean y webhooks.
+  - *Llavero:* la aplicación firmada usa Security.framework (crate `security-framework`, la
+    única dependencia nueva) y guarda las claves como ítems suyos; `script/bundle` se lo dice
+    al compilar (`BEERMINAL_SIGNED`) cuando firma con una identidad. Comprobado con una clave
+    de prueba: la herramienta `security` ya no la obtiene sin que macOS pregunte.
   - *Dependencias:* quedan dos avisos sin arreglo posible hoy, ambos por `glyphon` 0.12 (la
     última): `lru` 0.16 (RUSTSEC-2026-0253) y `ttf-parser` sin mantenimiento.
 - **Icono:** una jarra de cerveza con un prompt en el cristal, dibujada con formas en

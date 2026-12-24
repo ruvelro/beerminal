@@ -274,8 +274,13 @@ cuenta» (Intro abre el navegador; `⌫` cierra la sesión donde se puede).
 - **OpenRouter:** sin `ai.model` elige el modelo `openrouter/auto`. Las peticiones se identifican
   como «Beerminal».
 
-Las claves se guardan en el llavero de macOS, con el servicio `beerminal` y la cuenta
-`anthropic`, `openai` u `openrouter`. También puedes guardarlas tú desde otro terminal:
+Las claves se guardan en el llavero de macOS, con la cuenta `anthropic`, `openai` u
+`openrouter`. La aplicación firmada las guarda bajo el servicio `net.ruvelro.beerminal`, como
+ítems suyos: si otro programa las pide, macOS te pregunta antes. Las que una versión anterior
+dejó bajo el servicio `beerminal` se pasan solas la primera vez que hacen falta.
+
+Una compilación propia sin identidad de firma (`script/bundle` a secas) sigue usando el servicio
+`beerminal` a través de la herramienta `security`, y solo en ella sirve guardarlas a mano:
 
 ```bash
 security add-generic-password -s beerminal -a anthropic -w
