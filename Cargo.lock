@@ -193,6 +193,7 @@ version = "0.1.0"
 dependencies = [
  "arboard",
  "beerminal-core",
+ "objc2-app-kit 0.3.2",
  "rusqlite",
  "security-framework",
  "toml",
